@@ -92,7 +92,9 @@ The editor retries a rate-limited finished word once after the indicated delay i
 
 The records contain no IP addresses, user identifiers, individual timestamps or request order. They do not show which suggestion someone chose. The application omits queries and addresses from its logs. A hosting proxy may keep separate access logs, including IP addresses. There is no endpoint for reading the counts.
 
-For self-hosting, start one server process. To enable both throttling and counting, pass `--hosted-db` with the path to an existing SQLite file on persistent storage. An empty file works for first use. The file and directory must be writable. A missing file prevents startup. Behind a reverse proxy, pass `--trusted-proxy` with the direct proxy’s IP only if it sets the rightmost `X-Forwarded-For` address from the actual client. Otherwise the service uses the connecting address. The process caches up to 1,024 responses by query and limit.
+For self-hosting, start one server process. To enable throttling and counting, pass `--hosted-db` with a database path in an existing writable directory on persistent storage. Yoomly creates the SQLite file on first use and reopens it on later starts. For example, `yoomly serve --hosted-db ./counts.sqlite3` stores counts in the current directory. A missing parent directory or a failed startup write prevents the server from starting.
+
+Behind a reverse proxy, pass `--trusted-proxy` with the direct proxy’s IP only if it sets the rightmost `X-Forwarded-For` address from the actual client. Otherwise the service uses the connecting address. The process caches up to 1,024 responses by query and limit.
 
 Keep the database directory, including SQLite’s write-ahead log, across upgrades and rollbacks. Distinct queries can grow the database without bound. A failed write logs a generic error and may lose that count while suggestions continue. The hosted service has no off-server backup. Losing the disk can erase the records.
 

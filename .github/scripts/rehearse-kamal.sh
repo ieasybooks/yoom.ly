@@ -29,8 +29,10 @@ TEST_TARGET=$(mktemp -d "$HOME/yoomly.XXXXXX")
 TEST_SSH_USER=$(id -un)
 TEST_DATA=$TEST_TARGET/data
 TEST_REGISTRY_PASSWORD=$(openssl rand -hex 16)
+first_image=127.0.0.1:5297/rehearsal/yoomly:first
 export HOME=$TEST_TARGET
-mkdir -p "$HOME/.ssh" "$TEST_DATA" "$TEST_TARGET/empty"
+mkdir -m 0700 "$HOME/.ssh"
+mkdir -m 0755 "$TEST_TARGET/rejected"
 # Only the disposable test key may open this loopback SSH session.
 ssh-keygen -q -t ed25519 -N '' -f "$TEST_TARGET/client"
 ssh-keygen -q -t ed25519 -N '' -f "$TEST_TARGET/host"
@@ -58,17 +60,19 @@ cleanup() {
   docker rm -fv yoomly-writer kamal-proxy yoomly-registry >/dev/null 2>&1
   docker network rm kamal >/dev/null 2>&1
   docker volume rm kamal-proxy-config >/dev/null 2>&1
+  # Return the private test directories to the runner for cleanup.
+  for directory in "$TEST_DATA" "$TEST_TARGET/rejected"; do
+    if [[ -d $directory && ! -w $directory ]]; then
+      docker run --rm --network none -v "$directory:/data" "$first_image" \
+        chown "$(id -u):$(id -g)" /data
+    fi
+  done
   docker image ls --filter label=service=yoomly-rehearsal --format '{{.Repository}}:{{.Tag}}' |
     grep '^127.0.0.1:5297/rehearsal/yoomly:' | xargs -r docker image rm >/dev/null
   rm -rf "$TEST_TARGET"
 }
 trap cleanup EXIT
 /usr/sbin/sshd -f "$TEST_TARGET/sshd_config" -E "$TEST_TARGET/log" || { cat "$TEST_TARGET/log"; exit 1; }
-# The parent directory is private. Only the mounted subdirectory is writable
-# by the numeric, unprivileged service account inside the disposable image.
-chmod 777 "$TEST_DATA" "$TEST_TARGET/empty"
-touch "$TEST_DATA/counts.sqlite3"
-chmod 666 "$TEST_DATA/counts.sqlite3"
 docker run -d --name yoomly-registry -p 127.0.0.1:5297:5000 registry:3
 # Docker can accept and reset a connection before the registry starts serving.
 curl -fsS --retry 10 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:5297/v2/
@@ -84,18 +88,25 @@ verify() {
   test "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$container")" = "$1"
   test "$(docker image inspect -f '{{.Architecture}}' "127.0.0.1:5297/rehearsal/yoomly:$1")" = "$TEST_ARCH"
   curl -fsS --retry 8 --retry-all-errors --retry-delay 1 -H 'Host: yoomly.test' http://127.0.0.1:18097/health
-  docker exec -i "$container" python - "$version" "$2" "${3:-check}" < .github/scripts/check-rollout.py
+  docker exec --user 10001:10001 -i "$container" python - "$version" "$2" "${3:-check}" < .github/scripts/check-rollout.py
 }
 
+# Start with no host directory or database, just like the first production deploy.
+test ! -e "$TEST_DATA"
 deploy first
 verify first 0 exercise
+if docker run --rm --network none "$first_image" > "$TEST_TARGET/unmounted.log" 2>&1; then
+  echo "Started without a persistent mount" >&2
+  exit 1
+fi
+grep -F 'Mount the persistent count directory' "$TEST_TARGET/unmounted.log"
 docker restart "$(docker ps -q --filter label=service=yoomly-rehearsal)"
 verify first 6
 YOOMLY_REVISION=first kamal redeploy -d rehearsal --version first
 verify first 6
 # Keep the previous revision writing to the same volume across the upgrade.
 docker run -d --name yoomly-writer --network kamal --label service=yoomly-writer \
-  -v "$TEST_DATA:/data" 127.0.0.1:5297/rehearsal/yoomly:first
+  -v "$TEST_DATA:/data" "$first_image"
 deploy second
 verify second 6 overlap
 docker stop --timeout 5 yoomly-writer
@@ -104,7 +115,7 @@ docker rm yoomly-writer
 
 reject_replacement() {
   local log="$TEST_TARGET/$1.log"
-  if TEST_DATA="$TEST_TARGET/empty" deploy "$1" > "$log" 2>&1; then
+  if TEST_DATA="$TEST_TARGET/rejected" deploy "$1" > "$log" 2>&1; then
     echo "Expected $1 to fail readiness" >&2
     exit 1
   fi
@@ -112,17 +123,21 @@ reject_replacement() {
   verify second 14
 }
 
-reject_replacement missing 'FileNotFoundError'
+# A leftover WAL without its database is not a fresh installation.
+touch "$TEST_TARGET/rejected/counts.sqlite3-wal"
+reject_replacement missing 'Missing counts.sqlite3 in a nonempty data directory'
+rm "$TEST_TARGET/rejected/counts.sqlite3-wal"
 # The directory stays writable. SQLite may open an existing file read-only.
-python3 - "$TEST_DATA/counts.sqlite3" "$TEST_TARGET/empty/counts.sqlite3" <<'PY'
-import sqlite3
-import sys
+docker run --rm --network none -i -v "$TEST_TARGET/rejected:/data" "$first_image" python - <<'PY'
+import os
+from pathlib import Path
+from yoomly.hosted import DailyCounts
 
-with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(sys.argv[2]) as target:
-    source.backup(target)
-    target.execute("PRAGMA journal_mode=WAL")
+path = Path("/data/counts.sqlite3")
+DailyCounts(path).close()
+path.chmod(0o444)
+os.chown(path.parent, 10001, 10001)
 PY
-chmod 444 "$TEST_TARGET/empty/counts.sqlite3"
 reject_replacement readonly 'attempt to write a readonly database'
 YOOMLY_REVISION=first kamal rollback first -d rehearsal
 verify first 14 exercise
