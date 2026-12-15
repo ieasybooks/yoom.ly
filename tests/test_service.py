@@ -61,9 +61,7 @@ def local():
 
 @pytest.fixture
 def db(tmp_path):
-    path = tmp_path / "counts.sqlite3"
-    path.touch()
-    return path
+    return tmp_path / "counts.sqlite3"
 
 
 @pytest.fixture
@@ -279,6 +277,17 @@ def test_recreated_proxy_must_match_service_discovery(hosted, monkeypatch):
     assert lookup(proxy, "192.0.2.98") == 503
 
 
+def test_first_start_creates_private_database_and_reuses_it(db):
+    assert not db.exists()
+    with closing(DailyCounts(db, today=lambda: "2026-11-30")) as counts:
+        assert db.stat().st_mode & 0o077 == 0
+        assert records(db) == []
+        counts.record("keef")
+    with closing(DailyCounts(db, today=lambda: "2026-11-30")) as counts:
+        counts.record("keef")
+    assert records(db) == [("2026-11-30", "keef", 2)]
+
+
 def test_concurrent_counts_on_cutover_and_restart(db):
     day = "2026-11-30"
 
@@ -333,9 +342,14 @@ def test_startup_requires_a_real_write_on_existing_storage(db, monkeypatch):
     assert records(db) == expected
 
 
-def test_missing_storage_and_count_failure(tmp_path, hosted, caplog):
+def test_missing_storage_directory_is_not_created(tmp_path):
+    directory = tmp_path / "missing"
     with pytest.raises(FileNotFoundError):
-        DailyCounts(tmp_path / "missing")
+        DailyCounts(directory / "counts.sqlite3")
+    assert not directory.exists()
+
+
+def test_count_failure(hosted, caplog):
     hosted.counts.close()
     assert call(hosted, {"query": "private-example"})[0] == 200
     assert "write failed" in caplog.text
@@ -367,7 +381,8 @@ def test_shared_computation_and_errors_are_not_cached(local, caplog):
 
 def test_cli_rejects_bad_port_or_missing_volume(tmp_path):
     cli = Path(sysconfig.get_path("scripts")) / "yoomly"
-    for option in (["--port", "80000"], ["--hosted-db", str(tmp_path / "missing")]):
+    missing = tmp_path / "missing" / "counts.sqlite3"
+    for option in (["--port", "80000"], ["--hosted-db", str(missing)]):
         result = subprocess.run(
             [cli, "serve", *option], capture_output=True, timeout=10
         )

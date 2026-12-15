@@ -8,10 +8,22 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPConnection
 from importlib.metadata import version
+from pathlib import Path
 
 expected_version, expected_count, action = sys.argv[1:]
 assert version("yoomly") == expected_version
 proxy = "kamal-proxy"
+
+# Check the server process itself, independently of the user running this test.
+status = Path("/proc/1/status").read_text().splitlines()
+for field in ("Uid:", "Gid:"):
+    assert (
+        next(line.split()[1:] for line in status if line.startswith(field))
+        == ["10001"] * 4
+    )
+for path, mode in [("/data", 0o700), ("/data/counts.sqlite3", 0o600)]:
+    info = Path(path).stat()
+    assert (info.st_uid, info.st_gid, info.st_mode & 0o777) == (10001, 10001, mode)
 
 
 def request(path, data=None, host=proxy):

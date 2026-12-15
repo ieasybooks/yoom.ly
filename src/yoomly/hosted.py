@@ -68,7 +68,7 @@ def _utc_date() -> str:
 
 
 class DailyCounts:
-    """Open only a pre-provisioned database on the persistent host volume."""
+    """Create or reopen the counts database in an existing directory."""
 
     _INCREMENT = """INSERT INTO counts(date, query, count) VALUES (?, ?, 1)
                     ON CONFLICT(date, query) DO UPDATE SET count = count + 1"""
@@ -76,6 +76,12 @@ class DailyCounts:
     def __init__(self, path: Path, today=_utc_date):
         self._today = today
         self._lock = Lock()
+        # Create privately even with a permissive umask. An existing database
+        # stays untouched until SQLite opens it, including during a rollout.
+        try:
+            path.touch(mode=0o600, exist_ok=False)
+        except FileExistsError:
+            pass
         self._db = sqlite3.connect(
             path.resolve(strict=True).as_uri() + "?mode=rw",
             uri=True,

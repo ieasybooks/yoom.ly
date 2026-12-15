@@ -11,7 +11,7 @@ RUN --mount=from=build,source=/wheels,target=/wheels \
 COPY docker/start.py /app/start.py
 ARG REVISION
 LABEL org.opencontainers.image.revision=$REVISION
-USER 10001:10001
+# The launcher prepares an empty bind mount and drops to UID/GID 10001.
 EXPOSE 8000
 # Waitress handles KeyboardInterrupt and closes the application on exit.
 STOPSIGNAL SIGINT

@@ -24,16 +24,12 @@ If publication fails after tagging, fix the external setup and have AliOsm rerun
 2. Restrict the `production` environment to branch `main`. Require review by `AliOsm`, allow self-review for this manual workflow and disable administrator bypass. Keep deployment values in this environment. No production environment or credentials are needed by CI.
 3. Set `GCP_PROJECT`, `GCP_ZONE`, `GCP_VM` (the instance name), `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT` as production environment secrets. Authorize this repository's `kamal-run.yml` on `main` in `production` for Workload Identity, the IAP SSH tunnel and the vault's `GCP_VM_1_SSH_KEY`. The `ubuntu` user needs Docker access. The built-in job token pushes and pulls `ghcr.io/ieasybooks/yoomly`. Grant this repository Actions access if the package already exists.
 4. Check the running proxy image with `docker inspect --format '{{.Config.Image}}' kamal-proxy`. Kamal 2.12.0 requires Kamal Proxy v0.9.2 or newer. Coordinate any upgrade separately because rebooting a shared proxy briefly interrupts other services.
-5. Provision the persistent directory on the host once. Check the path first if a database already exists. The following commands preserve existing file contents.
 
-```sh
-sudo install -d -m 0700 -o 10001 -g 10001 /home/ubuntu/yoomly/data
-sudo touch /home/ubuntu/yoomly/data/counts.sqlite3
-sudo chown 10001:10001 /home/ubuntu/yoomly/data/counts.sqlite3
-sudo chmod 0600 /home/ubuntu/yoomly/data/counts.sqlite3
-```
+## Persistent storage
 
-Keep the whole directory, including SQLite's WAL and shared memory files, through every deployment and rollback. The container must see it mounted at `/data`. Check write access for UID 10001 to the directory, `counts.sqlite3` and any existing `-wal` and `-shm` files. Startup attempts a count update and rolls it back. A missing mount, missing file or failed write prevents cutover. Daily counts stay on this disk indefinitely and can grow without bound. Losing the disk can erase them. See [hosted query counts](README.md#hosted-query-counts).
+The first **Kamal Run** handles storage automatically. Kamal mounts `/home/ubuntu/yoomly/data` at `/data`. Docker creates the host directory if it is missing. The launcher makes an empty mount private to UID and GID 10001, then drops privileges before loading Yoomly. The service creates `counts.sqlite3` with owner-only access and initializes its tables.
+
+Keep this same directory, including SQLite's WAL and shared memory files, through deployments and rollbacks. A completely empty mount starts a new database. A missing mount, a nonempty mount missing its database or a failed write prevents cutover. Startup tests a count update and rolls it back. Daily counts stay on this disk indefinitely and can grow without bound. Losing the disk can erase them. See [hosted query counts](README.md#hosted-query-counts).
 
 ## Run or roll back the service
 
@@ -56,4 +52,4 @@ Keep the commit SHA from each successful run. A rebuild of the same commit can p
 
 ## CI rehearsals
 
-The `versions` job uses the first two feature merges and simulated follow-up commits with Release Please. The `rollout` job uses a disposable ARM64 runner with a loopback SSH server, registry, real Kamal Proxy, a test hostname and synthetic data. It checks a restart, redeployment, two writers during an upgrade, clean shutdown and rollback. Replacement attempts with missing and read-only databases must leave the previous revision serving. Run this rehearsal only on a disposable machine without another Kamal installation. It exercises HTTP locally. Public DNS, TLS, cloud permissions and the live client address path require the production checks above.
+The `versions` job uses the first two feature merges and simulated follow-up commits with Release Please. The `rollout` job uses a disposable ARM64 runner with a loopback SSH server, registry, real Kamal Proxy, a test hostname and synthetic data. It begins without a host directory, checks automatic initialization and permissions, then exercises restart, redeployment, two writers during an upgrade, clean shutdown and rollback. An unmounted container must refuse to start. Replacements with incomplete or read-only storage must leave the previous revision serving. Run this rehearsal only on a disposable machine without another Kamal installation. It exercises HTTP locally. Public DNS, TLS, cloud permissions and the live client address path require the production checks above.

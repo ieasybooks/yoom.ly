@@ -26,7 +26,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     web.add_argument(
         "--hosted-db",
         type=Path,
-        help="Enable hosted rate limiting and count queries in an existing SQLite file",
+        help="Enable rate limiting and count queries in SQLite (created on first use)",
     )
     web.add_argument(
         "--trusted-proxy", help="Direct proxy IP trusted for the last forwarded address"
