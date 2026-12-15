@@ -1,0 +1,28 @@
+name: "Suggestion feedback · ملاحظة على اقتراح"
+description: "Tell us how to improve one Arabic spelling. ساعدنا على تحسين اقتراح كلمة."
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This report is public. Use an example without personal details.
+        هذا البلاغ علني. استخدم مثالًا يخلو من المعلومات الشخصية.
+  - type: input
+    id: query
+    attributes:
+      label: "What you typed · الكلمة التي كتبتها"
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: "Expected Arabic spelling · الكلمة التي توقعتها"
+    validations:
+      required: true
+  - type: input
+    id: actual
+    attributes:
+      label: "First suggestion · الاقتراح الأول"
+  - type: textarea
+    id: context
+    attributes:
+      label: "Dialect or intended meaning · اللهجة أو المعنى المقصود"

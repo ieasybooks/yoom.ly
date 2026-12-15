@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const editor = require("./editor/editor.js");
+const editor = require("../src/yoomly/static/editor.js");
 
 
 function deferred() {
@@ -292,9 +292,6 @@ function suggestionResponse(query, word) {
     async json() {
       return {
         query,
-        elapsed_ms: 1,
-        queue_ms: 0,
-        compute_ms: 1,
         visible_count: 1,
         candidates: [{ word, score: 1, source: "retrieved" }],
       };
@@ -335,7 +332,11 @@ function typingHarness() {
     clock,
     async answer(index, query, word) {
       const request = harness.requests[index];
-      assert.equal(request?.url, `/api?query=${query}`);
+      assert.equal(request?.url, "/v1/suggest");
+      assert.equal(request.options.method, "POST");
+      assert.equal(request.options.credentials, "omit");
+      assert.deepEqual(request.options.headers, { "Content-Type": "application/json" });
+      assert.deepEqual(JSON.parse(request.options.body), { query });
       request.completion.resolve(suggestionResponse(query, word));
       await nextTurn();
     },
@@ -427,7 +428,7 @@ test("failed or empty responses preserve Latin and let the next word complete", 
   h.requests[1].completion.resolve({
     ok: true,
     async json() {
-      return { query: "b", elapsed_ms: 1, queue_ms: 0, compute_ms: 1, visible_count: 0, candidates: [] };
+      return { query: "b", visible_count: 0, candidates: [] };
     },
   });
   await nextTurn();
@@ -444,6 +445,7 @@ test("a stalled request cannot leave a backlog of expired words", async () => {
   await h.answer(0, "mar7aba", "مرحبا");
   assert.equal(h.editorElement.value, "mar7aba keef ");
   assert.equal(h.requests.length, 1);
+  assert.equal(h.elements.get("toast").dataset.state, "error");
   await typeText(h, "7alak ");
   await h.answer(1, "7alak", "حالك");
   assert.equal(h.editorElement.value, "mar7aba keef حالك ");
@@ -531,9 +533,6 @@ test("selection navigation wraps and visibility expands deterministically", () =
 test("parseSuggestionResponse validates and freezes the wire payload", () => {
   const payload = {
     query: "marhaba",
-    elapsed_ms: 4.2,
-    queue_ms: 0.2,
-    compute_ms: 3.1,
     visible_count: 1,
     candidates: [
       { word: "مرحبا", score: 5.5, source: "retrieved" },
@@ -544,8 +543,6 @@ test("parseSuggestionResponse validates and freezes the wire payload", () => {
 
   assert.equal(parsed.visibleCount, 1);
   assert.equal(parsed.candidates[0].word, "مرحبا");
-  assert.equal(parsed.queueMs, 0.2);
-  assert.equal(parsed.computeMs, 3.1);
   assert.equal(Object.isFrozen(parsed), true);
   assert.equal(Object.isFrozen(parsed.candidates), true);
   assert.equal(Object.isFrozen(parsed.candidates[0]), true);
@@ -557,10 +554,6 @@ test("parseSuggestionResponse validates and freezes the wire payload", () => {
   assert.throws(
     () => editor.parseSuggestionResponse({ ...payload, visible_count: 3 }, "marhaba"),
     /visible_count/,
-  );
-  assert.throws(
-    () => editor.parseSuggestionResponse({ ...payload, queue_ms: -1 }, "marhaba"),
-    /queue_ms/,
   );
   assert.throws(
     () => editor.parseSuggestionResponse({
@@ -579,15 +572,13 @@ test("parseSuggestionResponse validates and freezes the wire payload", () => {
 });
 
 
-test("latency status leads with end-to-end delay and exposes compute and queue", () => {
-  assert.equal(
-    editor.formatLatencyStatus({ computeMs: 12.34, queueMs: 0.04 }, 23.4, 78.6),
-    "79 ms إجمالي · 23 ms طلب · 12.3 ms محرك · 0.0 ms انتظار",
-  );
-  assert.throws(
-    () => editor.formatLatencyStatus({ computeMs: 1, queueMs: 0 }, 2, -1),
-    /latency values/,
-  );
+test("Retry-After keeps the server's deadline in seconds or as an HTTP date", () => {
+  assert.equal(editor.retryDelay("2"), 2000);
+  assert.equal(editor.retryDelay("0"), 0);
+  assert.equal(editor.retryDelay("Sun, 06 Nov 1994 08:49:37 GMT"), 0);
+  assert.equal(editor.retryDelay(null), 1000);
+  assert.equal(editor.retryDelay("nonsense"), 1000);
+  assert.equal(editor.retryDelay("12"), 12000);
 });
 
 
@@ -738,7 +729,8 @@ test("100 ms trailing debounce collapses a 59 ms typing burst to the final token
   clock.tick(1);
   await nextTurn();
   assert.equal(harness.requests.length, 1);
-  assert.equal(harness.requests[0].url, "/api?query=alahl");
+  assert.equal(harness.requests[0].url, "/v1/suggest");
+  assert.deepEqual(JSON.parse(harness.requests[0].options.body), { query: "alahl" });
   harness.requests[0].completion.resolve(suggestionResponse("alahl", "الأهل"));
   await nextTurn();
 });
@@ -955,7 +947,7 @@ test("a cached correction cancels the hold and restores Show more immediately", 
   await h.answer(1, "mar", "مر");
   h.clock.tick(1000);
   assert.equal(h.elements.get("suggestions").textContent, "مامعma");
-  assert.equal(h.elements.get("status").textContent, "فوري · مخزّن");
+  assert.equal(h.elements.get("status").textContent, "جاهز");
 });
 
 
@@ -1029,7 +1021,7 @@ test("a taller loading indicator above the caret stays clear of the current line
   h.requests[0].completion.resolve({
     ok: true,
     async json() {
-      return { query: "zq", elapsed_ms: 1, queue_ms: 0, compute_ms: 1, visible_count: 0, candidates: [] };
+      return { query: "zq", visible_count: 0, candidates: [] };
     },
   });
   await nextTurn();
@@ -1492,4 +1484,240 @@ test("a second Space typed deliberately during lookup survives", async () => {
   await h.answer(0, "keef", "كيف");
   assert.equal(h.editorElement.value, "كيف  ");
   assert.equal(h.editorElement.selectionStart, "كيف  ".length);
+});
+
+
+function limited(seconds = 1) {
+  return {
+    ok: false,
+    status: 429,
+    headers: { get: (name) => name === "Retry-After" ? String(seconds) : null },
+  };
+}
+
+
+test("only a finished word retries and waits for Retry-After", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef", { delay: 0 });
+  h.clock.tick(100);
+  await nextTurn();
+  await typeText(h, " ", { delay: 0 });
+  h.requests[0].completion.resolve(limited(2));
+  await nextTurn();
+  await typeText(h, "7alak ", { delay: 0 });
+  h.clock.tick(1999);
+  await nextTurn();
+  assert.equal(h.requests.length, 1);
+  h.clock.tick(1);
+  await nextTurn();
+  await h.answer(1, "keef", "كيف");
+  await h.answer(2, "7alak", "حالك");
+  assert.equal(h.editorElement.value, "كيف حالك ");
+  assert.equal(h.requests.length, 3);
+});
+
+
+test("a second 429 keeps the original and the next word can still convert", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef 7alak ");
+  for (let i = 0; i < 2; i += 1) {
+    h.requests[i].completion.resolve(limited());
+    await nextTurn();
+    h.clock.tick(1000);
+    await nextTurn();
+  }
+  assert.equal(h.requests.length, 3);
+  assert.equal(h.elements.get("toast").dataset.state, "error");
+  await h.answer(2, "7alak", "حالك");
+  assert.equal(h.editorElement.value, "keef حالك ");
+});
+
+
+test("retry never follows an edit, blur, Escape, or disabled conversion", async () => {
+  for (const cancel of [
+    (h) => {
+      h.editorElement.value = "kief ";
+      h.editorElement.dispatch("input", { inputType: "insertReplacementText" });
+    },
+    (h) => h.editorElement.dispatch("blur"),
+    (h) => h.editorElement.dispatch("keydown", { key: "Escape" }),
+    (h) => {
+      const toggle = h.elements.get("transliteration-toggle");
+      toggle.checked = false;
+      toggle.dispatch("change");
+    },
+  ]) {
+    const h = typingHarness();
+    await typeText(h, "keef ");
+    h.requests[0].completion.resolve(limited());
+    await nextTurn();
+    cancel(h);
+    const expected = h.editorElement.value;
+    h.clock.tick(1500);
+    await nextTurn();
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.editorElement.value, expected);
+  }
+});
+
+
+test("a long retry delay cannot outlive the request timeout", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef ");
+  h.requests[0].completion.resolve(limited(12));
+  await nextTurn();
+  h.clock.tick(12000);
+  await nextTurn();
+  assert.equal(h.editorElement.value, "keef ");
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.elements.get("toast").dataset.state, "error");
+});
+
+
+test("a rate-limited preview waits for Space and reuses the original deadline", async () => {
+  for (const mobile of [false, true]) {
+    const h = typingHarness();
+    await typeText(h, "keef", { delay: 0 });
+    h.clock.tick(100);
+    await nextTurn();
+    h.requests[0].completion.resolve(limited());
+    await nextTurn();
+    assert.equal(h.popup.hidden, true);
+    assert.notEqual(h.elements.get("status").dataset.state, "error");
+    h.clock.tick(40);
+    await typeText(h, " 7alak ", { mobile, delay: 0 });
+    h.clock.tick(959);
+    await nextTurn();
+    assert.equal(h.requests.length, 1);
+    h.clock.tick(1);
+    await nextTurn();
+    await h.answer(1, "keef", "كيف");
+    await h.answer(2, "7alak", "حالك");
+    assert.equal(h.editorElement.value, "كيف حالك ");
+    assert.equal(h.requests.length, 3);
+  }
+});
+
+
+test("a long preview delay is never shortened to retry before the server allows", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef");
+  h.clock.tick(100);
+  await nextTurn();
+  h.requests[0].completion.resolve(limited(12));
+  await nextTurn();
+  h.clock.tick(5000);
+  await typeText(h, " ", { delay: 0 });
+  h.clock.tick(6999);
+  await nextTurn();
+  assert.equal(h.requests.length, 1);
+  h.clock.tick(1);
+  await nextTurn();
+  await h.answer(1, "keef", "كيف");
+  assert.equal(h.editorElement.value, "كيف ");
+});
+
+
+test("a preview 429 gets no automatic retry and at most one attempt after Space", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef");
+  h.clock.tick(100);
+  await nextTurn();
+  h.requests[0].completion.resolve(limited());
+  await nextTurn();
+  h.clock.tick(1100);
+  await nextTurn();
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.editorElement.value, "keef");
+  await typeText(h, " ", { delay: 0 });
+  assert.equal(h.requests.length, 2);
+  h.requests[1].completion.resolve(limited());
+  await nextTurn();
+  h.clock.tick(1500);
+  await nextTurn();
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.elements.get("toast").dataset.state, "error");
+  assert.equal(h.editorElement.value, "keef ");
+});
+
+
+test("correcting a rate-limited word immediately releases the next lookup", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef ");
+  h.requests[0].completion.resolve(limited(3));
+  await nextTurn();
+  const field = h.editorElement;
+  field.value = "kief ";
+  field.dispatch("input", { inputType: "insertReplacementText" });
+  await typeText(h, "7alak ", { delay: 0 });
+  await h.answer(1, "7alak", "حالك");
+  h.clock.tick(3000);
+  await nextTurn();
+  assert.equal(h.requests.length, 2);
+  assert.equal(field.value, "kief حالك ");
+});
+
+
+test("Escape after a rate-limited preview still preserves the Latin spelling", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef");
+  h.clock.tick(100);
+  await nextTurn();
+  h.requests[0].completion.resolve(limited());
+  await nextTurn();
+  h.editorElement.dispatch("keydown", { key: "Escape" });
+  await typeText(h, " ");
+  h.clock.tick(2000);
+  await nextTurn();
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.editorElement.value, "keef ");
+});
+
+
+test("only a settled suggestion is announced with its count", async () => {
+  const h = await openPrefix();
+  const live = h.elements.get("announcer");
+  h.clock.tick(499);
+  await nextTurn();
+  assert.equal(live.textContent, "");
+  h.clock.tick(1);
+  await nextTurn();
+  assert.equal(live.textContent, "ما، عدد الاقتراحات 2");
+  await typeText(h, "r", { delay: 120 });
+  await h.answer(1, "mar", "مر");
+  await typeText(h, "7", { delay: 120 });
+  h.clock.tick(500);
+  await nextTurn();
+  assert.equal(live.textContent, "");
+});
+
+
+test("arrow selection is immediate and cancels the first-choice announcement", async () => {
+  const h = await openPrefix();
+  const live = h.elements.get("announcer");
+  h.editorElement.dispatch("keydown", { key: "ArrowDown" });
+  await nextTurn();
+  assert.equal(live.textContent, "مع");
+  h.clock.tick(600);
+  await nextTurn();
+  assert.equal(live.textContent, "مع");
+  h.api.close();
+  h.clock.tick(600);
+  await nextTurn();
+  assert.equal(live.textContent, "");
+});
+
+
+test("a composition that starts mid-word dismisses even before any input", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef");
+  h.editorElement.setSelectionRange(2, 2);
+  h.api.sync();
+  await nextTurn();
+  h.clock.tick(100);
+  await nextTurn();
+  await h.answer(0, "keef", "كيف");
+  assert.equal(h.popup.hidden, false);
+  h.editorElement.dispatch("compositionstart");
+  assert.equal(h.popup.hidden, true);
 });

@@ -1,56 +1,240 @@
-"""Run the original keyboard controller against a deterministic browser fixture."""
+"""Exercise the installed editor, fonts and real API at desktop and phone sizes."""
 
-from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
+from waitress import create_server
 
-FIXTURE = Path(__file__).resolve().parents[1] / "tests" / "editor"
+from yoomly import Yoomly
+from yoomly.serve import Application
+
+WORDS = "mar7aba keef 7alak biddi ms2ool nroo7 walkitab inshallah baddi bitroo7 "
+EXPECTED = "مرحبا كيف حالك بدي مسؤول نروح والكتاب إن شاء الله بدي بتروح "
+ENDPOINT = "**/v1/suggest"
 
 
-def respond(route):
-    url = urlparse(route.request.url)
-    if url.path == "/health":
-        route.fulfill(json={"ok": True})
-    elif url.path == "/api":
-        query = parse_qs(url.query)["query"][0]
-        word = {"mar7aba": "مرحبا", "keef": "كيف", "7alak": "حالك"}.get(query, "قديم")
-        route.fulfill(
-            json={
-                "query": query,
-                "elapsed_ms": 1,
-                "queue_ms": 0,
-                "compute_ms": 1,
-                "visible_count": 1,
-                "candidates": [{"word": word, "score": 1, "source": "retrieved"}],
-            }
+def fits(page):
+    assert page.evaluate(
+        """() => document.documentElement.scrollWidth <= innerWidth
+          && !window.scrollX && !window.scrollY"""
+    )
+
+
+def check_settings(page, press):
+    root = page.locator("html")
+    expect(page.locator("h1")).to_have_text("يُملي")
+    expect(root).to_have_attribute("lang", "ar")
+    expect(root).to_have_attribute("data-scheme", "light")
+    page.emulate_media(color_scheme="dark")
+    expect(root).to_have_attribute("data-scheme", "dark")
+    press("#appearance summary")
+    press('[data-theme="light"]')
+    press("#language")
+    page.reload()
+    expect(root).to_have_attribute("lang", "en")
+    expect(root).to_have_attribute("data-scheme", "light")
+    expect(page.locator("h1")).to_have_text("Yoom.ly")
+    expect(page.locator("#editor")).to_have_attribute("dir", "rtl")
+    press("#appearance summary")
+    press('[data-theme="system"]')
+    expect(root).to_have_attribute("data-scheme", "dark")
+    fits(page)
+    if page.viewport_size["width"] == 390:
+        for width in (320, 375, 390):
+            page.set_viewport_size({"width": width, "height": 540})
+            fits(page)
+            assert page.locator(".toolbar").evaluate(
+                "bar => bar.scrollWidth <= bar.clientWidth"
+            )
+    press(".help-button")
+    expect(page.locator(".feedback")).to_contain_text("public")
+    expect(page.locator(".feedback a")).to_have_attribute(
+        "href",
+        "https://github.com/ieasybooks/yoom.ly/issues/new?template=suggestion.yml",
+    )
+    press("#help [data-close]")
+
+
+def check_typing(page, press):
+    editor = page.locator("#editor")
+    first = page.locator("#suggestion-candidate-0")
+    press('[data-example="keef"]')
+    expect(first).to_have_text("كيف")
+    expect(page.locator("#announcer")).to_have_text("كيف, 9 suggestions")
+    editor.press("ArrowDown")
+    expect(page.locator("#announcer")).to_have_text("قيف")
+    editor.press("Enter")
+    expect(editor).to_have_value("قيف")
+    editor.press("Control+z")
+    expect(editor).to_have_value("keef")
+    editor.evaluate("el => el.setSelectionRange(4, 4)")
+    expect(first).to_have_text("كيف")
+    editor.press("Escape")
+    editor.press("Space")
+    expect(editor).to_have_value("keef ")
+    editor.press_sequentially("keef")
+    press("#show-more")
+    expect(page.locator("[role=option]")).to_have_count(10)
+    press("#suggestion-candidate-1")
+    expect(editor).to_have_value("keef قيف ")
+    editor.press_sequentially("KEEF")
+    press("#suggestion-literal")
+    expect(editor).to_have_value("keef قيف KEEF ")
+    press("#transliteration-toggle")
+    editor.press_sequentially("Latin ")
+    expect(editor).to_have_value("keef قيف KEEF Latin ")
+    press("#transliteration-toggle")
+    press("#copy")
+    expect(page.locator("#toast")).to_have_text("Copied")
+    press("#clear")
+    press("#clear-dialog [data-close]")
+    expect(editor).to_have_value("keef قيف KEEF Latin ")
+    press("#clear")
+    press("#confirm-clear")
+    expect(editor).to_have_value("")
+    press("#language")
+    for text in (WORDS, WORDS.upper(), WORDS.title()):
+        editor.fill("")
+        editor.press_sequentially(text)
+        expect(editor).to_have_value(EXPECTED)
+    fits(page)
+
+
+def check_waiting(page, press):
+    """Hold one real HTTP request so a pointer lands on the previous spelling."""
+    page.reload()
+    editor = page.locator("#editor")
+    popup = page.locator("#suggestion-popup")
+    editor.press_sequentially("kee")
+    expect(page.locator("#suggestion-candidate-0")).to_have_text("كي")
+    before = popup.bounding_box()
+    pending = []
+    page.route(ENDPOINT, pending.append, times=1)
+    with page.expect_request(ENDPOINT) as request:
+        editor.press("f")
+    assert request.value.method == "POST"
+    assert request.value.post_data_json == {"query": "keef"}
+    expect(popup).to_have_attribute("aria-busy", "true")
+    expect(page.locator("#suggestions")).to_have_attribute("aria-hidden", "true")
+    expect(page.locator(".suggestion-option").first).to_have_text("كي")
+    assert popup.bounding_box() == before
+    press(popup)
+    expect(editor).to_have_value("keef")
+    expect(editor).to_be_focused()
+    editor.press("Space")
+    pending.pop().continue_()
+    expect(editor).to_have_value("كيف ")
+    fits(page)
+
+
+def check_recovery(page):
+    page.reload()
+    attempts = []
+
+    def respond(route):
+        query = route.request.post_data_json["query"]
+        attempts.append(query)
+        if query == "keef" and attempts.count(query) == 1:
+            route.fulfill(status=429, headers={"Retry-After": "1"})
+        elif query == "biddi":
+            route.fulfill(status=503)
+        else:
+            route.continue_()
+
+    page.route(ENDPOINT, respond)
+    editor = page.locator("#editor")
+    editor.press_sequentially("keef")
+    # A preview can be rate-limited just before the user finishes the word.
+    expect(page.locator("#editor-wrap")).to_have_attribute("data-phase", "idle")
+    assert attempts.count("keef") == 1
+    editor.press_sequentially(" biddi ")
+    expect(page.locator("#toast")).to_have_text("بقيت الكلمة كما كتبتها.")
+    expect(editor).to_have_value("كيف biddi ")
+    editor.press_sequentially("7alak ")
+    expect(editor).to_have_value("كيف biddi حالك ")
+    assert attempts.count("keef") == 2 and attempts.count("biddi") == 1
+    page.unroute(ENDPOINT, respond)
+
+
+def check_menu(page):
+    page.reload()
+    editor = page.locator("#editor")
+    popup = page.locator("#suggestion-popup")
+    editor.fill("نص عربي " * 20 + "keef")
+    expect(page.locator("#suggestion-candidate-0")).to_have_text("كيف")
+    assert page.locator("#suggestion-candidate-0").bounding_box()["height"] >= 44
+    for width, height in [(390, 350), (740, 285), (320, 540)]:
+        page.set_viewport_size({"width": width, "height": height})
+        editor.press("ArrowUp")
+        expect(page.locator("#suggestion-literal")).to_have_attribute(
+            "aria-selected", "true"
         )
-    else:
-        route.fulfill(path=FIXTURE / (Path(url.path).name or "index.html"))
+        assert popup.evaluate("""box => {
+          const r = box.getBoundingClientRect();
+          return r.bottom <= innerHeight && r.top >= 0 && r.x >= 0 && r.right <= innerWidth;
+        }""")
+        editor.press("ArrowDown")
+        for _ in range(8):
+            editor.press("ArrowDown")
+        assert popup.evaluate("box => box.scrollTop > 0")
+        editor.press("ArrowDown")
+        editor.press("ArrowDown")
+        fits(page)
+
+
+def exercise(browser, url, touch):
+    page = browser.new_page(
+        viewport={"width": 390, "height": 540}
+        if touch
+        else {"width": 1280, "height": 800},
+        has_touch=touch,
+        color_scheme="light",
+    )
+    page.set_default_timeout(6000)
+    errors = []
+    page.on("pageerror", errors.append)
+
+    def press(target):
+        locator = page.locator(target) if isinstance(target, str) else target
+        if touch:
+            locator.tap()
+        else:
+            locator.click()
+
+    page.goto(url)
+    page.evaluate("document.fonts.ready")
+    assert page.evaluate("""() => document.fonts.check("24px Naskh", "كيف")""")
+    check_settings(page, press)
+    check_typing(page, press)
+    check_waiting(page, press)
+    check_recovery(page)
+    if touch:
+        check_menu(page)
+    assert not errors, errors
+    page.close()
+    print(
+        browser.browser_type.name, "touch" if touch else "desktop", "passed", flush=True
+    )
 
 
 def main():
-    with sync_playwright() as pw:
-        for kind in (pw.chromium, pw.firefox, pw.webkit):
-            browser = kind.launch()
-            for width, height in [(1280, 800), (390, 540)]:
-                page = browser.new_page(viewport={"width": width, "height": height})
-                errors = []
-                page.on("pageerror", errors.append)
-                page.route("**/*", respond)
-                page.goto("https://editor.test/")
-                editor = page.locator("#editor")
-                editor.press_sequentially("mar7aba keef 7alak ")
-                expect(editor).to_have_value("مرحبا كيف حالك ")
-                editor.press_sequentially("keef")
-                expect(page.locator("#suggestions")).to_contain_text("كيف")
-                editor.press("Escape")
-                editor.press("Space")
-                expect(editor).to_have_value("مرحبا كيف حالك keef ")
-                assert not errors, errors
-                page.close()
-                print(kind.name, width, "passed")
-            browser.close()
+    with Yoomly() as engine, sync_playwright() as pw:
+        server = create_server(
+            Application(engine), host="127.0.0.1", port=0, asyncore_loop_timeout=1
+        )
+        thread = Thread(target=server.run, daemon=True)
+        thread.start()
+        try:
+            for kind in (pw.chromium, pw.firefox, pw.webkit):
+                with kind.launch() as browser:
+                    for touch in (False, True):
+                        exercise(
+                            browser, f"http://127.0.0.1:{server.effective_port}/", touch
+                        )
+        finally:
+            server.task_dispatcher.shutdown()
+            server.close()
+            thread.join(timeout=2)
 
 
 if __name__ == "__main__":

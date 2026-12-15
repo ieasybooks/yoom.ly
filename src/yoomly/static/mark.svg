@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <style>
+    .ink {fill: #0c675d}
+    .dots {fill: #bb7226}
+    @media (prefers-color-scheme:dark) {
+      .ink {fill: #77d6c1}
+      .dots {fill: #ecac61}
+    }
+  </style>
+  <path class="ink" d="M56 4c-2 12-8 19-20 22l11 3c6 2 8 7 3 12-7 7-20 11-31 8C8 46 4 38 7 26l3-7c0 15 7 23 22 20l9-3-15-4c-5-2-6-6-2-11C33 11 44 7 56 4Z"/>
+  <path class="dots" d="m22 55 5-4 5 5-5 5Zm12 0 5-5 5 5-5 5Z"/>
+</svg>
