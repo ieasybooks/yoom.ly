@@ -1,0 +1,68 @@
+{
+  "bundle_version": "phase-b-mlp-sqlite-2026-08-31",
+  "description": "Default Latin-to-Arabic transliteration runtime model",
+  "engine_schema": 1,
+  "files": {
+    "lexicon": {
+      "path": "lexicon.jsonl",
+      "schema_version": 1,
+      "sha256": "f0f86fad695bd69850a4266bcb7f63d0466e81212812e6acda30bd0b5d803a71",
+      "size": 40765148
+    },
+    "lexicon_sqlite": {
+      "path": "lexicon.sqlite3",
+      "schema_version": 1,
+      "sha256": "f5721168f9791651f841d03864278b4e12d234ea335683bd5057ea98b31b50df",
+      "size": 22302720
+    },
+    "mlp_ranker": {
+      "path": "mlp_ranker.json",
+      "schema_version": 1,
+      "sha256": "413d8c4bb518501cbf143d7145cc8502afa3a4605ef1ccce0fbb95d2986e2eef",
+      "size": 21862
+    },
+    "rank_weights": {
+      "path": "rank_weights.json",
+      "schema_version": 1,
+      "sha256": "0696268084c4f5ab378fedeb059fefcd98ad20ccebde4a4586023fa811474ef4",
+      "size": 245
+    },
+    "rules_core": {
+      "path": "rules_core.json",
+      "schema_version": 1,
+      "sha256": "89d5472a33d36cf894b1de9cefff80cfdef74671b91cccf9c996c69172c1a789",
+      "size": 248239
+    },
+    "rules_name": {
+      "path": "rules_name.json",
+      "schema_version": 1,
+      "sha256": "ac60e1d348dce9db7338aba53f371bffcf8a6152df6b3ddc575c797ea465d382",
+      "size": 156219
+    },
+    "seat_rules": {
+      "path": "seat_rules.json",
+      "schema_version": 1,
+      "sha256": "5f6301f34e436c44d809a41e8900f377e55f25f639167f9432cdefd984e5786d",
+      "size": 20972
+    }
+  },
+  "mlp_features": [
+    "freq",
+    "att",
+    "t0",
+    "lt0",
+    "name",
+    "lrec",
+    "fit",
+    "nfit",
+    "pre",
+    "suf",
+    "felide",
+    "qlen",
+    "vsh",
+    "dig",
+    "apo",
+    "wl"
+  ],
+  "schema_version": 1
+}
