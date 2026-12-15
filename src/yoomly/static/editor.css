@@ -67,6 +67,18 @@
 
 * { box-sizing: border-box; }
 [hidden], .mobile { display: none !important; }
+/* Keep the writing area and its ancestors RTL. Reversing a parent or removing
+   the textarea from layout discards Firefox's undo history. */
+:root { direction: rtl; }
+:root[dir="ltr"] :is(body > :not(#writing), .toolbar, .guide, #examples) { direction: ltr; }
+#writing[hidden] {
+  display: flex !important;
+  visibility: hidden;
+  flex: none;
+  height: 0;
+  overflow: clip;
+  margin: 0;
+}
 html, body, p, h1, h2 { margin: 0; }
 body {
   display: flex;
@@ -266,14 +278,16 @@ main {
 }
 #editor::selection { background: var(--active); color: var(--ink); }
 #editor::placeholder { color: var(--subtle); opacity: .92; }
-#editor-wrap:focus-within::before {
+/* Adding or removing this box on blur clears Firefox's textarea undo stack. */
+#editor-wrap::before {
   content: "";
   position: absolute;
   top: calc(-1.25rem - 1px);
   width: 3.25rem;
   right: 0;
-  border-top: 2px solid var(--teal);
+  border-top: 2px solid transparent;
 }
+#editor-wrap:focus-within::before { border-top-color: var(--teal); }
 #caret-mirror {
   left: 0;
   top: 0;
@@ -434,6 +448,99 @@ dialog a { color: var(--teal); font-weight: 600; text-decoration: underline; tex
 .confirm-buttons { justify-content: end; margin-block-start: 1.5rem; }
 #menu a { display: block; padding-block: .5rem; }
 
+#api {
+  width: min(calc(100% - 2 * var(--gutter)), 68rem);
+  margin-block: 1rem 3rem;
+  scroll-margin-block-start: 10rem;
+  font-variant-numeric: tabular-nums;
+}
+.api-back {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 48px;
+  color: var(--teal);
+  font-weight: 500;
+}
+.api-back::before { content: "→"; }
+:root[dir="ltr"] .api-back::before { content: "←"; }
+.api-back:hover { text-decoration: underline; text-underline-offset: .25em; }
+#api-title { font-size: clamp(1.65rem, 4vw, 2.25rem); outline: none; }
+:root[lang="en"] #api-title { letter-spacing: -.04em; }
+.api-heading { padding-block-end: 1.8rem; }
+.api-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1.25rem;
+  padding-block: 1.75rem;
+  border-block-start: 1px solid var(--rule);
+}
+.api-row > * { min-width: 0; }
+#api :is(h3, h4, dl, dd, pre, figure) { margin: 0; }
+#api :is(h3, h4, dt) { font-weight: 600; text-wrap: balance; }
+#api h3 { font-size: 1.25rem; }
+#api :is(p, dd) { color: var(--subtle); line-height: 1.75; text-wrap: pretty; }
+#api :is(h3, h4) + p { margin-block-start: .5rem; }
+#api :is(dl, p) + p { margin-block-start: .75rem; }
+#api :is(dl, h4) { margin-block-start: 1.25rem; }
+#api dl:not(.api-codes) dd + dt { margin-block-start: .75rem; }
+.api-codes {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .85rem 1rem;
+}
+#api code, .api-codes dt {
+  font-family: ui-monospace, "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  overflow-wrap: anywhere;
+}
+.api-codes dt { line-height: 1.75; }
+#api p code, #api pre span, #api figcaption, .method { color: var(--teal); }
+.method {
+  padding: .25rem .5rem;
+  border-radius: .375rem;
+  background: var(--active);
+}
+#api figure {
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+#api figcaption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--padding);
+  padding-inline-start: 1rem;
+  border-bottom: 1px solid var(--rule);
+  font-weight: 600;
+}
+#api figcaption button { border-radius: calc(var(--radius) - var(--padding)); color: var(--subtle); }
+#api figcaption button:hover { color: var(--teal); }
+#api pre {
+  padding: 1rem;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--subtle) transparent;
+  text-align: start;
+  font-size: .875rem;
+  line-height: 1.8;
+  tab-size: 2;
+}
+#api pre bdi { font: 600 1.25rem/1 var(--writing); }
+@media (max-width: 420px) {
+  #api pre { padding: .75rem; font-size: .8125rem; }
+}
+@media (min-width: 900px) {
+  .api-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: clamp(2rem, 5vw, 5rem);
+    padding-block: 2.25rem;
+  }
+  #api figcaption, .api-back { font-size: .9rem; }
+  #api pre { padding: 1.25rem; }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .suggestion-option[aria-selected=true]:not(.literal)::after {
     content: "مسافة";
@@ -498,7 +605,7 @@ dialog a { color: var(--teal); font-weight: 600; text-decoration: underline; tex
   main { margin-block: 0; }
   .toolbar { padding: 0; }
   #editor-wrap { min-height: 6.5rem; margin-top: .5rem; }
-  #editor-wrap:focus-within::before { top: calc(-.5rem - 1px); }
+  #editor-wrap::before { top: calc(-.5rem - 1px); }
   #examples { top: var(--step); }
   .guide { min-height: 1.7rem; padding: 0; }
 }

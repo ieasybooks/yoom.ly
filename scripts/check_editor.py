@@ -1,5 +1,7 @@
-"""Exercise the installed editor, fonts and real API at desktop and phone sizes."""
+"""Exercise the installed editor, API reference and real API at desktop and phone sizes."""
 
+import json
+import shlex
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
@@ -182,6 +184,69 @@ def check_menu(page):
         fits(page)
 
 
+def check_api_reference(page, press, url, touch):
+    page.reload()
+    editor = page.locator("#editor")
+    editor.fill("")
+    editor.press_sequentially("keef")
+    expect(page.locator("#suggestion-candidate-0")).to_have_text("كيف")
+    editor.press("Enter")
+    expect(editor).to_have_value("كيف")
+    editor.evaluate("el => el.setSelectionRange(1, 2)")
+    if touch:
+        press('[data-open="menu"]')
+        press('#menu a[href="#api"]')
+    else:
+        press('footer a[href="#api"]')
+    expect(page).to_have_url(url + "#api")
+    expect(page.locator("#menu")).to_be_hidden()
+    expect(editor).to_be_hidden()
+    expect(page.locator("#api-title")).to_have_text("واجهة برمجة التطبيقات")
+    fits(page)
+    press("#language")
+    expect(page).to_have_title("Yoom.ly — API reference")
+    expect(page.locator("#api-title")).to_have_text("API reference")
+    fits(page)
+
+    # Capture both copy actions without requiring clipboard read permissions.
+    page.evaluate("""() => {
+      window.copies = [];
+      Object.defineProperty(navigator, "clipboard", {
+        value: {writeText: async text => window.copies.push(text)}
+      });
+    }""")
+    press('[data-copy="api-request"]')
+    press('[data-copy="api-response"]')
+    request, response = page.evaluate("window.copies")
+    *command, body, endpoint = shlex.split(request.replace("\\\n", ""))
+    assert command == ["curl", "-H", "Content-Type: application/json", "-d"]
+    assert endpoint == url + "v1/suggest"
+    assert json.loads(body) == {"query": "keef", "limit": 1}
+    actual = page.request.post(endpoint, data=json.loads(body)).json()
+    example = json.loads(response)
+    score = actual["candidates"][0].pop("score")
+    assert abs(score - example["candidates"][0].pop("score")) < 1e-13
+    assert actual == example
+
+    page.go_back()
+    expect(editor).to_be_focused()
+    expect(editor).to_have_value("كيف")
+    assert editor.evaluate("el => [el.selectionStart, el.selectionEnd]") == [1, 2]
+    page.go_forward()
+    expect(page.locator("#api")).to_be_visible()
+    press(".api-back")
+    expect(editor).to_be_focused()
+    editor.press("Control+z")
+    expect(editor).to_have_value("keef")
+
+    page.goto(url + "#api")
+    page.reload()
+    expect(page).to_have_title("Yoom.ly — API reference")
+    expect(page.locator("#api")).to_be_visible()
+    expect(editor).to_be_hidden()
+    fits(page)
+
+
 def exercise(browser, url, touch):
     page = browser.new_page(
         viewport={"width": 390, "height": 540}
@@ -210,6 +275,7 @@ def exercise(browser, url, touch):
     check_recovery(page)
     if touch:
         check_menu(page)
+    check_api_reference(page, press, url, touch)
     assert not errors, errors
     page.close()
     print(
