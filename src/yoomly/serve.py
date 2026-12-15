@@ -9,11 +9,15 @@ from pathlib import Path
 from threading import Lock
 
 from . import Yoomly
-from .hosted import DailyCounts, RateLimit
+from .hosted import DailyCounts, RateLimit, canonical_ip, client_ip
 
 API = "/v1/suggest"
 STATIC = Path(__file__).with_name("static")
-MAX_BODY = 1024 * 1024
+# A cached response includes both the raw lookup key and an echo of the query.
+MAX_BODY = 4 * 1024
+# Allow the app to send a JSON 413 with CORS for modest overages. Also bound
+# what the HTTP server buffers before it invokes the application.
+TRANSPORT_LIMIT = 16 * 1024
 CORS = [
     ("Access-Control-Allow-Origin", "*"),
     ("Access-Control-Expose-Headers", "Retry-After"),
@@ -68,11 +72,8 @@ class _Object(dict):
             self[key] = value
 
 
-def _parse(environ):
-    size = int(environ.get("CONTENT_LENGTH") or 0)
-    if size <= 0 or size > MAX_BODY:
-        raise ValueError("Invalid body size")
-    data = environ["wsgi.input"].read(size).decode("utf-8")
+def _parse(body):
+    data = body.decode("utf-8")
     request = json.loads(
         data, object_pairs_hook=_Object, parse_constant=_invalid_constant
     )
@@ -88,7 +89,10 @@ def _parse(environ):
 class Application:
     """One engine and one cache per service process."""
 
-    def __init__(self, engine: Yoomly, counts: DailyCounts | None = None):
+    def __init__(
+        self, engine: Yoomly, counts: DailyCounts | None = None, *, trusted_proxy=None
+    ):
+        self.trusted_proxy = canonical_ip(trusted_proxy) if trusted_proxy else None
         self.counts = counts
         self.limiter = RateLimit() if counts is not None else None
         self._engine_lock = Lock()
@@ -145,7 +149,12 @@ class Application:
             )
 
         try:
-            request = _parse(environ)
+            size = int(environ.get("CONTENT_LENGTH") or 0)
+            if size > MAX_BODY:
+                return reply(413, _json({"error": "Request body exceeds 4096 bytes"}))
+            if size <= 0:
+                raise ValueError("Missing request body")
+            request = _parse(environ["wsgi.input"].read(size))
         except (ValueError, RecursionError):
             return reply(
                 400, _json({"error": "Expected a JSON object with a string query"})
@@ -175,7 +184,7 @@ class Application:
 
         if self.limiter is not None:
             try:
-                allowed = self.limiter.allow(environ["REMOTE_ADDR"])
+                allowed = self.limiter.allow(client_ip(environ, self.trusted_proxy))
             except ValueError:
                 return reply(400, _json({"error": "Invalid client address"}))
             if not allowed:
@@ -222,20 +231,19 @@ class Application:
 def serve(host, port, hosted_db=None, trusted_proxy=None):
     from waitress import serve as run
 
-    options = {}
-    if trusted_proxy:
-        from .hosted import canonical_ip
-
-        options = {
-            "trusted_proxy": canonical_ip(trusted_proxy),
-            "trusted_proxy_count": 1,
-            "trusted_proxy_headers": {"x-forwarded-for"},
-        }
     with ExitStack() as stack:
         counts = DailyCounts(hosted_db) if hosted_db is not None else None
         if counts is not None:
             stack.callback(counts.close)
         engine = stack.enter_context(Yoomly())
-        app = Application(engine, counts)
-        # Waitress rejects bodies at or above this value.
-        run(app, host=host, port=port, max_request_body_size=MAX_BODY + 1, **options)
+        app = Application(engine, counts, trusted_proxy=trusted_proxy)
+        logging.getLogger("waitress").setLevel(logging.INFO)
+        run(
+            app,
+            host=host,
+            port=port,
+            max_request_body_size=TRANSPORT_LIMIT + 1,
+            # When a proxy is configured, preserve REMOTE_ADDR and the raw
+            # header for the single-hop check in client_ip.
+            clear_untrusted_proxy_headers=app.trusted_proxy is None,
+        )

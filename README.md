@@ -76,17 +76,17 @@ curl http://127.0.0.1:8000/v1/suggest \
 | 200 | Success. A miss, including a multiword string, returns an empty `candidates` array and `visible_count` of zero. |
 | 400 | Invalid JSON, encoding, content type, field, query type or limit. Duplicate fields are invalid. |
 | 405 | Use POST for suggestions. The server accepts OPTIONS for CORS preflight. |
-| 413 | The server limits request bodies to 1 MiB. |
+| 413 | The complete JSON body exceeds 4 KiB (4,096 bytes). Very large bodies can be rejected by the HTTP server before CORS headers are added. |
 | 429 | Hosted rate limit reached. Wait the number of seconds in `Retry-After`. |
 | 503 | Suggestions are temporarily unavailable. |
 
 Browser clients from any origin may send JSON without credentials. No API key is required. Hosted clients sharing an IP address share an allowance of 10 requests per second. A bucket saves up to three credits and refills one every 100 ms. Cache hits consume credits. Preflight requests are free.
 
-The editor retries a rate-limited finished word once after the indicated delay if it remains unchanged and eligible. After an outage, timeout or failed retry, the word stays as typed. New words can still convert.
+The editor retries a rate-limited finished word once after the indicated delay if it remains unchanged and eligible. If a preview receives 429 just before Space, the editor waits only for the remaining delay. Editing the word cancels the retry. After an outage, timeout or failed retry, the word stays as typed. New words can still convert.
 
 ### Hosted query counts
 
-**The hosted service keeps exact queries indefinitely.** It stores each distinct string with its UTC date and daily count on the server for research. This includes unfinished prefixes, misses, third-party calls, cache hits, retries, rate-limited requests and rejected requests with a usable query string. Text may contain personal information. Use the offline library or local editor for private writing.
+**The hosted service keeps exact queries indefinitely.** It stores each distinct string with its UTC date and daily count on the server for research. This includes unfinished prefixes, misses, third-party calls, cache hits, retries, rate-limited requests and rejected requests with a usable query string. Oversized bodies are rejected before parsing. Text may contain personal information. Use the offline library or local editor for private writing.
 
 The records contain no IP addresses, user identifiers, individual timestamps or request order. They do not show which suggestion someone chose. The application omits queries and addresses from its logs. A hosting proxy may keep separate access logs, including IP addresses. There is no endpoint for reading the counts.
 

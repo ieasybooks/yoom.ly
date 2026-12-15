@@ -11,7 +11,6 @@ from pathlib import Path
 from unittest.mock import Mock
 
 import pytest
-from waitress.proxy_headers import proxy_headers_middleware
 
 from yoomly import Yoomly
 from yoomly.hosted import DailyCounts, RateLimit
@@ -151,6 +150,21 @@ def test_bad_request(local, bad):
     assert code == 400 and headers["Access-Control-Allow-Origin"] == "*"
 
 
+def test_request_bound_before_counts_and_cache(hosted, db):
+    # Count bytes in the whole UTF-8 request, independently of token normalization.
+    raw = b'{"query":"' + b"a" * 4084 + b'"}'
+    assert len(raw) == 4096
+    for large in [raw + b" ", raw.replace(b"a", "ع".encode()), b"x" * 1048576]:
+        code, headers, _ = call(hosted, large)
+        assert code == 413 and headers["Access-Control-Allow-Origin"] == "*"
+    assert records(db) == []
+    assert hosted._cached.cache_info().currsize == 0
+    code, _, body = call(hosted, raw)
+    assert code == 200 and body["candidates"] == [] and body["visible_count"] == 0
+    assert body["query"] == "a" * 4084
+    assert len(records(db)) == 1
+
+
 def test_routes(local):
     assert call(local, {"query": "keef"}, mime="text/plain")[0] == 400
     assert call(local, method="GET", path="/api")[0] == 404
@@ -213,12 +227,8 @@ def test_hosted_counts_before_cache_and_throttle(hosted, db):
 
 
 def test_proxy_forwards_only_last_address_from_trusted_hop(hosted):
-    app = proxy_headers_middleware(
-        hosted,
-        trusted_proxy="192.0.2.5",
-        trusted_proxy_count=1,
-        trusted_proxy_headers={"x-forwarded-for"},
-    )
+    app = Application(hosted._engine, hosted.counts, trusted_proxy="192.0.2.5")
+    app.limiter = RateLimit(lambda: 0)
 
     def lookup(peer, client):
         return call(app, {"query": "keef"}, ip=peer, HTTP_X_FORWARDED_FOR=client)[0]
@@ -228,6 +238,21 @@ def test_proxy_forwards_only_last_address_from_trusted_hop(hosted):
     assert lookup("192.0.2.5", "192.0.2.44") == 429
     assert lookup("192.0.2.5", "192.0.2.45") == 200
     assert lookup("192.0.2.44", "192.0.2.45") == 429
+    assert lookup("192.0.2.5", "::ffff:192.0.2.44") == 429
+    assert lookup("192.0.2.5", "192.0.2.44:54321") == 429
+    assert lookup("192.0.2.5", "not-an-address") == 400
+    assert lookup("192.0.2.5", "2001:db8::2") == 200
+    assert lookup("192.0.2.5", "[2001:db8::2]:443") == 200
+    assert lookup("192.0.2.5", "[2001:0db8::2]") == 200
+    assert lookup("192.0.2.5", "2001:db8::2") == 429
+
+
+def test_no_proxy_ignores_forwarded_addresses(hosted):
+    for i in range(4):
+        code, _, _ = call(
+            hosted, {"query": "keef"}, HTTP_X_FORWARDED_FOR=f"192.0.2.{i}"
+        )
+        assert code == (200 if i < 3 else 429)
 
 
 def test_concurrent_counts_on_cutover_and_restart(db):
@@ -266,6 +291,16 @@ def test_missing_storage_and_count_failure(tmp_path, hosted, caplog):
     assert call(hosted, {"query": "private-example"})[0] == 200
     assert "write failed" in caplog.text
     assert "private-example" not in caplog.text and "127.0.0.1" not in caplog.text
+
+
+def test_blocked_writer_keeps_serving_and_recovers(hosted, db, caplog):
+    with closing(sqlite3.connect(db)) as other:
+        other.execute("BEGIN IMMEDIATE")
+        assert call(hosted, {"query": "keef"})[0] == 200
+        assert "write failed" in caplog.text and "keef" not in caplog.text
+        other.rollback()
+    assert call(hosted, {"query": "keef"})[0] == 200
+    assert [row[1:] for row in records(db)] == [("keef", 1)]
 
 
 def test_shared_computation_and_errors_are_not_cached(local, caplog):

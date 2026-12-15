@@ -1,6 +1,7 @@
 """Hosted-only state. Addresses and query counts have separate lifetimes."""
 
 import logging
+import re
 import sqlite3
 import time
 from collections import OrderedDict
@@ -17,6 +18,21 @@ def canonical_ip(address: str) -> str:
     if isinstance(ip, IPv6Address) and ip.ipv4_mapped is not None:
         ip = ip.ipv4_mapped
     return str(ip)
+
+
+def client_ip(environ, trusted_proxy: str | None) -> str:
+    """Use only the last hop added by a configured direct reverse proxy."""
+    peer = environ["REMOTE_ADDR"]
+    if trusted_proxy is None or canonical_ip(peer) != trusted_proxy:
+        return peer
+    forwarded = environ.get("HTTP_X_FORWARDED_FOR")
+    if not forwarded:
+        return peer
+    address = forwarded.rsplit(",", 1)[-1].strip()
+    # A port is unambiguous only for IPv4 or a bracketed IPv6 literal.
+    # The limiter validates and canonicalizes the resulting IP.
+    parts = re.fullmatch(r"(?:\[([0-9a-fA-F:.]+)\]|([0-9.]+))(?::[0-9]+)?", address)
+    return (parts[1] or parts[2]) if parts else address
 
 
 class RateLimit:
@@ -77,22 +93,28 @@ class DailyCounts:
                        ) WITHOUT ROWID"""
                 )
                 self._db.execute("SELECT date, query, count FROM counts LIMIT 0")
+            # Startup may wait for a rollout. Once serving, keep a stuck
+            # writer from tying up the HTTP workers for seconds per request.
+            self._db.execute("PRAGMA busy_timeout=100")
         except BaseException:
             self._db.close()
             raise
 
     def record(self, query: str) -> None:
         day = self._today()
+        if not self._lock.acquire(timeout=0.1):
+            LOG.error("Daily count write failed")
+            return
         try:
-            # The SQLite timeout also covers another process during a rollout.
-            with self._lock:
-                self._db.execute(
-                    """INSERT INTO counts(date, query, count) VALUES (?, ?, 1)
-                       ON CONFLICT(date, query) DO UPDATE SET count = count + 1""",
-                    (day, query),
-                )
+            self._db.execute(
+                """INSERT INTO counts(date, query, count) VALUES (?, ?, 1)
+                   ON CONFLICT(date, query) DO UPDATE SET count = count + 1""",
+                (day, query),
+            )
         except sqlite3.Error:
             LOG.error("Daily count write failed")
+        finally:
+            self._lock.release()
 
     def close(self) -> None:
         with self._lock:
