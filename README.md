@@ -51,6 +51,8 @@ The interface opens in Arabic and follows the device’s appearance. You can swi
 
 ## API
 
+Open the [API reference](http://127.0.0.1:8000/#api) in the local editor for Arabic and English documentation and a copyable request that uses your server’s address.
+
 Send one UTF-8 JSON object per request. Run this example against the local editor. The hosted endpoint will be `https://yoom.ly/v1/suggest`.
 
 ```sh

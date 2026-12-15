@@ -1217,18 +1217,28 @@
       }, 1100);
     }
 
-    async function copyText() {
+    async function copyText(source) {
       let copied = false;
       try {
         if (win.navigator.clipboard && win.navigator.clipboard.writeText) {
-          await win.navigator.clipboard.writeText(editor.value);
+          await win.navigator.clipboard.writeText(source === editor ? editor.value : source.textContent);
           copied = true;
         }
       } catch (_error) {
         copied = false;
       }
 
-      if (!copied) {
+      if (!copied && source !== editor) {
+        // Keep the example selected for manual copying if the browser refuses.
+        const selection = win.getSelection();
+        selection.selectAllChildren(source);
+        try {
+          copied = Boolean(doc.execCommand && doc.execCommand("copy"));
+        } catch (_error) {
+          copied = false;
+        }
+        if (copied) selection.removeAllRanges();
+      } else if (!copied) {
         const start = editor.selectionStart;
         const end = editor.selectionEnd;
         const direction = editor.selectionDirection;
@@ -1401,7 +1411,10 @@
         queueSync();
       }
     });
-    copyButton.addEventListener("click", copyText);
+    copyButton.addEventListener("click", () => copyText(editor));
+    doc.getElementById("api")?.querySelectorAll("[data-copy]").forEach((button) => {
+      button.addEventListener("click", () => copyText(required(button.dataset.copy)));
+    });
     doc.getElementById("confirm-clear")?.addEventListener("click", () => {
       doc.getElementById("clear-dialog").close();
       cancelFinished();

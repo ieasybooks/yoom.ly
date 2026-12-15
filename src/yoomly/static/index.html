@@ -41,7 +41,7 @@
     </div>
   </header>
 
-  <main>
+  <main id="writing">
     <div class="toolbar">
       <label class="conversion" for="transliteration-toggle">
         <input id="transliteration-toggle" name="conversion" type="checkbox" role="switch" checked>
@@ -81,9 +81,102 @@
     </div>
   </main>
 
+  <main id="api" hidden aria-labelledby="api-title">
+    <header class="api-heading">
+      <a href="#" class="api-back" data-en="Back to editor">العودة إلى المحرر</a>
+      <h2 id="api-title" tabindex="-1" data-en="API reference">واجهة برمجة التطبيقات</h2>
+      <p data-en="Send one word in Arabizi to get ranked Arabic spellings. No API key is required.">أرسل كلمة واحدة بحروف لاتينية وأرقام لتحصل على اقتراحات عربية مرتّبة. لا تحتاج إلى مفتاح وصول.</p>
+    </header>
+
+    <section class="api-row" aria-labelledby="request-title">
+      <div>
+        <h3 id="request-title"><bdi dir="ltr"><code><span class="method">POST</span> /v1/suggest</code></bdi></h3>
+        <p data-en="Send a UTF-8 JSON object with Content-Type set to application/json.">أرسل كائن JSON بترميز UTF-8 واضبط ترويسة Content-Type على application/json.</p>
+        <dl>
+          <dt><code>query</code></dt>
+          <dd data-en="Required string. Send a single word, up to 21 characters after normalization.">نص مطلوب. أرسل كلمة واحدة لا يتجاوز طولها 21 حرفًا بعد التطبيع.</dd>
+          <dt><code>limit</code></dt>
+          <dd data-en="Optional integer from 1 to 50. The default is 9 suggestions, including hidden choices.">عدد صحيح اختياري من 1 إلى 50. القيمة الافتراضية 9 اقتراحات، بما فيها الخيارات المخفية.</dd>
+        </dl>
+      </div>
+      <figure>
+        <figcaption>
+          <bdi dir="ltr">cURL</bdi>
+          <button type="button" data-copy="api-request" data-en="Copy request">نسخ الطلب</button>
+        </figcaption>
+        <pre dir="ltr" tabindex="0" aria-labelledby="request-title"><code id="api-request">curl \
+  -H 'Content-Type: application/json' \
+  -d '<span>{"query":"keef","limit":1}</span>' \
+  '<span id="api-origin">https://yoom.ly</span>/v1/suggest'</code></pre>
+      </figure>
+    </section>
+
+    <section class="api-row" aria-labelledby="response-title">
+      <div>
+        <h3 id="response-title" data-en="Response">الاستجابة</h3>
+        <dl>
+          <dt><code>query</code></dt>
+          <dd data-en="The original string, exactly as submitted.">النص الأصلي كما أرسلته.</dd>
+          <dt><code>visible_count</code></dt>
+          <dd data-en="Show this many choices first. Their scores are within 5 points of the top result. Keep the rest for “Show more”.">اعرض هذا العدد من الاقتراحات أولًا، فهي لا تبعد عن أعلى درجة بأكثر من 5 نقاط. أظهر الباقي عند اختيار «المزيد».</dd>
+          <dt><code>candidates</code></dt>
+          <dd data-en="Ranked suggestions. Each has a word, a score and a source. Compare scores only within the same query.">اقتراحات مرتّبة، لكلّ منها كلمة ودرجة ومصدر. قارن الدرجات ضمن الاستعلام نفسه فقط.</dd>
+        </dl>
+        <p><span data-en="Possible sources are">القيم الممكنة للمصدر هي</span> <bdi dir="ltr"><code>retrieved</code>, <code>generated</code>, <code>numeric</code></bdi>.</p>
+      </div>
+      <figure>
+        <figcaption>
+          <bdi dir="ltr">200 OK</bdi>
+          <button type="button" data-copy="api-response" data-en="Copy JSON">نسخ JSON</button>
+        </figcaption>
+        <pre dir="ltr" tabindex="0" aria-labelledby="response-title"><code id="api-response">{
+  "query": <span>"keef"</span>,
+  "visible_count": <span>1</span>,
+  "candidates": [
+    {
+      "word": <span>"<bdi lang="ar">كيف</bdi>"</span>,
+      "score": <span>-0.36541762360339614</span>,
+      "source": <span>"retrieved"</span>
+    }
+  ]
+}</code></pre>
+      </figure>
+    </section>
+
+    <div class="api-row">
+      <section aria-labelledby="codes-title">
+        <h3 id="codes-title" data-en="HTTP status codes">رموز حالة HTTP</h3>
+        <dl class="api-codes">
+          <dt>200</dt>
+          <dd data-en="Success. If nothing matches, candidates is empty and visible_count is 0. This includes blank, multiword, hyphenated and overlong strings.">نجح الطلب. عند غياب النتائج، تكون مصفوفة candidates فارغة وقيمة visible_count تساوي 0. يشمل ذلك النص الفارغ والعبارات والكلمات التي تتضمّن شرطة أو تتجاوز الطول المسموح.</dd>
+          <dt>400</dt>
+          <dd data-en="Invalid JSON, encoding, content type or field. Check for missing, duplicate or unknown fields.">خطأ في JSON أو الترميز أو نوع المحتوى أو قيمة أحد الحقول. تحقّق من الحقول الناقصة أو المكررة أو غير المعروفة.</dd>
+          <dt>405</dt>
+          <dd data-en="Use POST for suggestions. OPTIONS handles CORS preflight.">استخدم POST للاقتراحات. تدعم الواجهة OPTIONS لطلبات CORS التمهيدية.</dd>
+          <dt>413</dt>
+          <dd data-en="The request body exceeds 4,096 bytes. Very large requests may be rejected before CORS headers are added.">يتجاوز حجم جسم الطلب 4096 بايت. قد يرفض الخادم الطلبات الكبيرة جدًا قبل إضافة ترويسات CORS.</dd>
+          <dt>429</dt>
+          <dd data-en="Rate limit reached. Wait the number of seconds in Retry-After before trying again.">بلغت حدّ الطلبات. انتظر عدد الثواني المحدّد في ترويسة Retry-After قبل المحاولة مجددًا.</dd>
+          <dt>503</dt>
+          <dd data-en="Suggestions are temporarily unavailable.">الاقتراحات غير متاحة مؤقتًا.</dd>
+        </dl>
+      </section>
+      <section aria-labelledby="hosted-title">
+        <h3 id="hosted-title" data-en="Hosted API">الخدمة المستضافة</h3>
+        <p><bdi dir="ltr"><code>https://yoom.ly/v1/suggest</code></bdi></p>
+        <p data-en="Access is free. Browsers can send requests from any origin without credentials. The example uses the server you’re visiting.">الاستخدام مجاني. يمكن للمتصفحات إرسال الطلبات من أي موقع دون بيانات اعتماد. يستخدم المثال الخادم الذي تزوره الآن.</p>
+        <h4 data-en="Request limits">حدود الطلبات</h4>
+        <p data-en="Clients on the same IP share 10 requests per second. Up to 3 unused credits carry over for bursts. Cache hits count. Preflight requests are free.">تتشارك الأجهزة على عنوان IP واحد حصّة 10 طلبات في الثانية، ويمكن ادّخار رصيد يصل إلى 3 طلبات متتالية. تُحتسب النتائج المخزّنة مؤقتًا وتُستثنى الطلبات التمهيدية.</p>
+        <h4 data-en="Query privacy">خصوصية الاستعلامات</h4>
+        <p data-en="The hosted service keeps exact queries and their daily counts (UTC) indefinitely. This includes prefixes, misses and rejected or rate-limited requests with a readable query. These records contain no IP addresses or user IDs. For private text, run the library or editor locally.">تحتفظ الخدمة المستضافة بنص كل استعلام وعدد مرّاته في كل يوم بالتوقيت العالمي دون حدّ زمني. يشمل ذلك أجزاء الكلمات والطلبات بلا نتائج والطلبات المرفوضة أو التي تتجاوز الحدّ إذا أمكن قراءة الاستعلام. لا تتضمّن هذه السجلات عناوين IP أو معرّفات المستخدمين. للنصوص الخاصة، شغّل المكتبة أو المحرر محليًا.</p>
+      </section>
+    </div>
+  </main>
+
   <footer class="desktop">
     <nav aria-label="روابط" data-label="Links">
-      <a href="https://github.com/ieasybooks/yoom.ly#api" data-en="Developers">للمطورين</a>
+      <a href="#api" data-en="API reference">واجهة البرمجة (API)</a>
+      <a href="#" hidden data-en="Back to editor">العودة إلى المحرر</a>
       <a href="https://github.com/ieasybooks/yoom.ly">GitHub</a>
     </nav>
     <a href="https://github.com/ieasybooks" dir="ltr">iEasyBooks</a>
@@ -119,7 +212,8 @@
       <h2 id="menu-title" data-en="Menu">القائمة</h2>
       <button type="button" class="icon" data-close aria-label="إغلاق" data-label="Close"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.28 4.22a.75.75 0 0 0-1.06 1.06L6.94 8l-2.72 2.72a.75.75 0 1 0 1.06 1.06L8 9.06l2.72 2.72a.75.75 0 1 0 1.06-1.06L9.06 8l2.72-2.72a.75.75 0 0 0-1.06-1.06L8 6.94 5.28 4.22Z"/></svg></button>
     </div>
-    <a href="https://github.com/ieasybooks/yoom.ly#api" data-en="Developers">للمطورين</a>
+    <a href="#api" data-close data-en="API reference">واجهة البرمجة (API)</a>
+    <a href="#" data-close hidden data-en="Back to editor">العودة إلى المحرر</a>
     <a href="https://github.com/ieasybooks/yoom.ly">GitHub</a>
   </dialog>
   <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>

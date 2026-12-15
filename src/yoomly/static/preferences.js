@@ -35,6 +35,8 @@
 
   document.addEventListener("DOMContentLoaded", () => {
     const editor = document.getElementById("editor");
+    const api = document.getElementById("api");
+    const apiTitle = document.getElementById("api-title");
     const appearance = document.getElementById("appearance");
     const languageButton = document.getElementById("language");
     const translations = Array.from(document.querySelectorAll("[data-en], [data-label]"), (el) => {
@@ -46,14 +48,41 @@
       };
     });
 
+    function updateTitle() {
+      const english = root.lang === "en";
+      document.title = api.hidden
+        ? (english ? "Yoom.ly — Write Arabic" : "يُملي — اكتب بالعربية")
+        : (english ? "Yoom.ly" : "يُملي") + " — " + apiTitle.textContent;
+    }
+
+    // Switch views without replacing the textarea or its native undo history.
+    function showPage() {
+      const reference = location.hash === "#api";
+      api.hidden = !reference;
+      document.getElementById("writing").hidden = reference;
+      document.querySelector(".identity a").href = reference ? "#" : "/";
+      for (const link of document.querySelectorAll("footer nav a, #menu a")) {
+        if (link.getAttribute("href") === "#api") link.hidden = reference;
+        if (link.getAttribute("href") === "#") link.hidden = !reference;
+      }
+      updateTitle();
+    }
+    document.getElementById("api-origin").textContent = location.origin;
+    showPage();
+    window.addEventListener("hashchange", () => {
+      showPage();
+      window.scrollTo(0, 0);
+      (api.hidden ? editor : apiTitle).focus({ preventScroll: true });
+    });
+
     function setLanguage(lang) {
       const english = lang === "en";
       root.lang = lang;
       root.dir = english ? "ltr" : "rtl";
-      document.title = english ? "Yoom.ly — Write Arabic" : "يُملي — اكتب بالعربية";
       languageButton.lang = english ? "ar" : "en";
       editor.placeholder = english ? "Start typing in Latin letters…\u200e" : "ابدأ الكتابة بحروف لاتينية…";
       for (const translate of translations) translate(english);
+      updateTitle();
       document.dispatchEvent(new Event("languagechange"));
     }
     setLanguage(language);
