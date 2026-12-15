@@ -98,14 +98,32 @@ docker run -d --name yoomly-writer --network kamal --label service=yoomly-writer
   -v "$TEST_DATA:/data" 127.0.0.1:5297/rehearsal/yoomly:first
 deploy second
 verify second 6 overlap
-docker rm -f yoomly-writer
-# A different mount without the expected file must fail before cutover.
-if TEST_DATA="$TEST_TARGET/empty" deploy broken > "$TEST_TARGET/failure.log" 2>&1; then
-  echo 'Expected a missing database to fail readiness' >&2
-  exit 1
-fi
-grep -F 'counts.sqlite3' "$TEST_TARGET/failure.log" || { cat "$TEST_TARGET/failure.log"; exit 1; }
-verify second 14
+docker stop --timeout 5 yoomly-writer
+test "$(docker inspect -f '{{.State.ExitCode}}' yoomly-writer)" = 0
+docker rm yoomly-writer
+
+reject_replacement() {
+  local log="$TEST_TARGET/$1.log"
+  if TEST_DATA="$TEST_TARGET/empty" deploy "$1" > "$log" 2>&1; then
+    echo "Expected $1 to fail readiness" >&2
+    exit 1
+  fi
+  grep -F "$2" "$log" || { cat "$log"; exit 1; }
+  verify second 14
+}
+
+reject_replacement missing 'FileNotFoundError'
+# The directory stays writable. SQLite may open an existing file read-only.
+python3 - "$TEST_DATA/counts.sqlite3" "$TEST_TARGET/empty/counts.sqlite3" <<'PY'
+import sqlite3
+import sys
+
+with sqlite3.connect(sys.argv[1]) as source, sqlite3.connect(sys.argv[2]) as target:
+    source.backup(target)
+    target.execute("PRAGMA journal_mode=WAL")
+PY
+chmod 444 "$TEST_TARGET/empty/counts.sqlite3"
+reject_replacement readonly 'attempt to write a readonly database'
 YOOMLY_REVISION=first kamal rollback first -d rehearsal
 verify first 14 exercise
 verify first 20

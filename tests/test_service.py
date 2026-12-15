@@ -308,6 +308,31 @@ def test_concurrent_counts_on_cutover_and_restart(db):
             conn.execute("SELECT rowid FROM counts")
 
 
+def test_startup_requires_a_real_write_on_existing_storage(db, monkeypatch):
+    with closing(DailyCounts(db, today=lambda: "2026-11-30")) as counts:
+        counts.record("")
+    expected = [("2026-11-30", "", 1)]
+    assert records(db) == expected
+
+    # Reproduce SQLite's read-only fallback even when tests run as root.
+    connect = sqlite3.connect
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            sqlite3,
+            "connect",
+            lambda path, **kwargs: connect(
+                path.replace("mode=rw", "mode=ro"), **kwargs
+            ),
+        )
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            with closing(DailyCounts(db)):
+                pass
+
+    with closing(DailyCounts(db)):
+        assert records(db) == expected
+    assert records(db) == expected
+
+
 def test_missing_storage_and_count_failure(tmp_path, hosted, caplog):
     with pytest.raises(FileNotFoundError):
         DailyCounts(tmp_path / "missing")

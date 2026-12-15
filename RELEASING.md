@@ -14,14 +14,17 @@ Before the first release, check these settings.
 
 Review the changelog, version and checks on the latest release PR commit, including the offline installations, native ARM64 run and all three browsers. **Only AliOsm should merge the release PR.** The workflow verifies the bot PR and merger before allowing Release Please to create the GitHub release and tag. It checks that the tag points to that merge, then builds the wheel and source archive. The tag, manifest and both distributions must agree with `pyproject.toml`. Both archives are installed and tested offline. The publishing job sends those same artifacts to PyPI via OIDC.
 
-If publication fails after tagging, fix the external setup and rerun the failed jobs on the original workflow run. Check the files already on PyPI before retrying. Released files are immutable. Never move a released tag.
+If someone else merges the release PR, publication stops. An untagged merged PR with the `autorelease: pending` label also prevents the next release PR. First confirm that no tag or package was created. Revert the unintended release changes through review, remove the pending label from the mistaken merge and rerun Release Please on the corrected main commit. Review the new bot PR before merging.
+
+If publication fails after tagging, fix the external setup and have AliOsm rerun the failed jobs on the original workflow run. Check the files already on PyPI before retrying. Released files are immutable. Never move a released tag.
 
 ## Configure production once
 
 1. Point `yoom.ly` directly at the ARM64 host running Kamal Proxy. Check every published A and AAAA record. The proxy needs ports 80 and 443 for HTTPS. If there is another proxy or CDN in front, verify the client address path before opening traffic. Configure any alternate domain redirect separately.
 2. Restrict the `production` environment to branch `main`. Require review by `AliOsm`, allow self-review for this manual workflow and disable administrator bypass. Keep deployment values in this environment. No production environment or credentials are needed by CI.
 3. Set `GCP_PROJECT`, `GCP_ZONE`, `GCP_VM` (the instance name), `GCP_WORKLOAD_IDENTITY_PROVIDER` and `GCP_SERVICE_ACCOUNT` as production environment secrets. Authorize this repository's `kamal-run.yml` on `main` in `production` for Workload Identity, the IAP SSH tunnel and the vault's `GCP_VM_1_SSH_KEY`. The `ubuntu` user needs Docker access. The built-in job token pushes and pulls `ghcr.io/ieasybooks/yoomly`. Grant this repository Actions access if the package already exists.
-4. Provision the persistent directory on the host once. Check the path first if a database already exists. The following commands preserve existing file contents.
+4. Check the running proxy image with `docker inspect --format '{{.Config.Image}}' kamal-proxy`. Kamal 2.12.0 requires Kamal Proxy v0.9.2 or newer. Coordinate any upgrade separately because rebooting a shared proxy briefly interrupts other services.
+5. Provision the persistent directory on the host once. Check the path first if a database already exists. The following commands preserve existing file contents.
 
 ```sh
 sudo install -d -m 0700 -o 10001 -g 10001 /home/ubuntu/yoomly/data
@@ -30,7 +33,7 @@ sudo chown 10001:10001 /home/ubuntu/yoomly/data/counts.sqlite3
 sudo chmod 0600 /home/ubuntu/yoomly/data/counts.sqlite3
 ```
 
-Keep the whole directory, including SQLite's WAL and shared memory files, through every deployment and rollback. The container must see it mounted at `/data` with a writable `counts.sqlite3`. A missing mount, missing file or failed write transaction prevents startup. Daily counts stay on this disk indefinitely and can grow without bound. Losing the disk can erase them. See [hosted query counts](README.md#hosted-query-counts).
+Keep the whole directory, including SQLite's WAL and shared memory files, through every deployment and rollback. The container must see it mounted at `/data`. Check write access for UID 10001 to the directory, `counts.sqlite3` and any existing `-wal` and `-shm` files. Startup attempts a count update and rolls it back. A missing mount, missing file or failed write prevents cutover. Daily counts stay on this disk indefinitely and can grow without bound. Losing the disk can erase them. See [hosted query counts](README.md#hosted-query-counts).
 
 ## Run or roll back the service
 
@@ -42,7 +45,7 @@ AliOsm starts **Actions → Kamal Run → Run workflow** on `main` and approves 
 | `redeploy` | Leave blank | Build and deploy the selected main commit again using the existing proxy. |
 | `rollback` | Full 40-character SHA | Switch back to a retained container with the same persistent mount. |
 
-Keep the commit SHA from each successful run. Kamal retains three old containers during pruning. Check availability before a rollback. The workflow compares the running version with the requested revision so an unavailable version fails the job. If a replacement fails readiness, verify the previous revision is still serving traffic.
+Keep the commit SHA from each successful run. A rebuild of the same commit can pick up a newer Python base image or dependency versions. To restore a previous image, use `rollback`. Kamal retains three old containers during pruning. Check availability before a rollback. The workflow compares the running version with the requested revision so an unavailable version fails the job. If a replacement fails readiness, verify the previous revision is still serving traffic.
 
 ### Check the live route after a deployment
 
@@ -53,4 +56,4 @@ Keep the commit SHA from each successful run. Kamal retains three old containers
 
 ## CI rehearsals
 
-The `versions` job uses the first two feature merges and simulated follow-up commits with Release Please. The `rollout` job uses a disposable ARM64 runner with a loopback SSH server, registry, real Kamal Proxy, a test hostname and synthetic data. It checks a restart, redeployment, two writers during an upgrade, a failed replacement and a rollback. Run this rehearsal only on a disposable machine without another Kamal installation. It exercises HTTP locally. Public DNS, TLS, cloud permissions and the live client address path require the production checks above.
+The `versions` job uses the first two feature merges and simulated follow-up commits with Release Please. The `rollout` job uses a disposable ARM64 runner with a loopback SSH server, registry, real Kamal Proxy, a test hostname and synthetic data. It checks a restart, redeployment, two writers during an upgrade, clean shutdown and rollback. Replacement attempts with missing and read-only databases must leave the previous revision serving. Run this rehearsal only on a disposable machine without another Kamal installation. It exercises HTTP locally. Public DNS, TLS, cloud permissions and the live client address path require the production checks above.

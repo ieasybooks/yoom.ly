@@ -85,6 +85,7 @@ jobs:
 
   publish:
     needs: build
+    if: github.actor == 'AliOsm' && github.triggering_actor == 'AliOsm'
     runs-on: ubuntu-24.04
     environment:
       name: release
