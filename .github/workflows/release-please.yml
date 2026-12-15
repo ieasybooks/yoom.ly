@@ -1,0 +1,100 @@
+name: Release please
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-please
+  cancel-in-progress: false
+
+jobs:
+  release:
+    if: github.repository == 'ieasybooks/yoom.ly'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    outputs:
+      tag: ${{ steps.please.outputs.tag_name }}
+      created: ${{ steps.please.outputs.release_created }}
+      authorized: ${{ steps.merge.outputs.result }}
+    steps:
+      - name: Verify the release PR and who merged it
+        id: merge
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { data } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
+              ...context.repo, commit_sha: context.sha,
+            });
+            const pr = data.find(p => p.merge_commit_sha === context.sha &&
+              p.base.ref === "main" && p.head.ref === "release-please--branches--main" &&
+              p.head.repo?.full_name === process.env.GITHUB_REPOSITORY &&
+              p.user.login === "github-actions[bot]");
+            if (!pr) return false;
+            const { data: merged } = await github.rest.pulls.get({
+              ...context.repo, pull_number: pr.number,
+            });
+            if (!merged.merged || merged.merged_by?.login !== "AliOsm" ||
+                context.actor !== "AliOsm" || process.env.GITHUB_TRIGGERING_ACTOR !== "AliOsm") {
+              throw new Error("Only AliOsm can merge and publish a release PR");
+            }
+            return true;
+      - uses: googleapis/release-please-action@v5
+        id: please
+        with:
+          skip-github-release: ${{ steps.merge.outputs.result != 'true' }}
+      # PR events created by GITHUB_TOKEN can suppress automatic CI.
+      - name: Request the full CI suite on the release branch
+        if: steps.please.outputs.prs_created == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ fromJSON(steps.please.outputs.pr).headBranchName }}
+        run: |
+          test "$BRANCH" = release-please--branches--main
+          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+
+  build:
+    needs: release
+    if: needs.release.outputs.authorized == 'true' && needs.release.outputs.created == 'true'
+    runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: refs/tags/${{ needs.release.outputs.tag }}
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: python -m pip install build
+      - run: python -m build
+      - run: python .github/scripts/check-dist.py "$TAG"
+      - run: bash scripts/check_package.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    if: github.actor == 'AliOsm' && github.triggering_actor == 'AliOsm'
+    runs-on: ubuntu-24.04
+    environment:
+      name: release
+      url: https://pypi.org/project/yoomly/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

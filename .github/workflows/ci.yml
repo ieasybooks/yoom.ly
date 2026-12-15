@@ -33,16 +33,31 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
       - run: node --test tests/editor_logic.test.cjs
-      - uses: actions/setup-python@v6
+      - name: Select browser tests
+        id: browser
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" != pull_request || "$GITHUB_HEAD_REF" == release-please--* ]] ||
+              ! git diff --quiet "$BASE" HEAD -- src/yoomly/ scripts/ tests/editor_logic.test.cjs \
+                pyproject.toml .github/workflows/ci.yml .release-please-manifest.json; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.browser.outputs.run == 'true'
+        uses: actions/setup-python@v6
         with:
           python-version: "3.14"
-      - run: python -m pip install '.[browser]'
-      - run: python -m playwright install --with-deps chromium firefox webkit
-      - run: python scripts/check_editor.py
+      - if: steps.browser.outputs.run == 'true'
+        run: |
+          python -m pip install '.[browser]'
+          python -m playwright install --with-deps chromium firefox webkit
+          python scripts/check_editor.py
 
   offline:
     runs-on: ubuntu-24.04
@@ -53,4 +68,47 @@ jobs:
           python-version: "3.14"
       - run: python -m pip install build
       - run: python -m build
+      - run: python .github/scripts/check-dist.py
       - run: bash scripts/check_package.sh
+
+  versions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Rehearse first, patch and breaking releases
+        run: |
+          npm install --prefix "$RUNNER_TEMP/please" --ignore-scripts --no-save release-please@17.12.0
+          NODE_PATH="$RUNNER_TEMP/please/node_modules" node .github/scripts/check-release.cjs
+
+  rollout:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+      - run: gem install kamal --version 2.12.0 --no-document
+      - name: Validate the production configuration with placeholders
+        env:
+          GCP_VM: example
+          GCP_PROJECT: example
+          GCP_ZONE: example
+          GITHUB_TOKEN: placeholder
+          YOOMLY_REVISION: ${{ github.sha }}
+        run: kamal config -d production
+      - name: Exercise Kamal on this disposable runner
+        run: |
+          if [[ ! -x /usr/sbin/sshd ]]; then
+            sudo -n apt-get update
+            sudo -n apt-get install -y openssh-server
+          fi
+          bash .github/scripts/rehearse-kamal.sh

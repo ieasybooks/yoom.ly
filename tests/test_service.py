@@ -2,6 +2,7 @@
 
 import io
 import json
+import socket
 import sqlite3
 import subprocess
 import sysconfig
@@ -255,6 +256,29 @@ def test_no_proxy_ignores_forwarded_addresses(hosted):
         assert code == (200 if i < 3 else 429)
 
 
+def test_recreated_proxy_must_match_service_discovery(hosted, monkeypatch):
+    proxy = "192.0.2.1"
+    monkeypatch.setattr("yoomly.serve.socket.gethostbyname", lambda name: proxy)
+    app = Application(hosted._engine, hosted.counts, proxy_hostname="kamal-proxy")
+    app.limiter = RateLimit(lambda: 0)
+
+    def lookup(peer, client):
+        return call(app, {"query": "keef"}, ip=peer, HTTP_X_FORWARDED_FOR=client)[0]
+
+    for _ in range(3):
+        assert lookup(proxy, "192.0.2.99") == 200
+    proxy = "192.0.2.2"
+    assert lookup("192.0.2.1", "192.0.2.99") == 200
+    assert lookup(proxy, "192.0.2.99") == 429
+    assert lookup(proxy, "192.0.2.98") == 200
+
+    def unavailable(name):
+        raise socket.gaierror
+
+    monkeypatch.setattr("yoomly.serve.socket.gethostbyname", unavailable)
+    assert lookup(proxy, "192.0.2.98") == 503
+
+
 def test_concurrent_counts_on_cutover_and_restart(db):
     day = "2026-11-30"
 
@@ -282,6 +306,31 @@ def test_concurrent_counts_on_cutover_and_restart(db):
         ]
         with pytest.raises(sqlite3.OperationalError):
             conn.execute("SELECT rowid FROM counts")
+
+
+def test_startup_requires_a_real_write_on_existing_storage(db, monkeypatch):
+    with closing(DailyCounts(db, today=lambda: "2026-11-30")) as counts:
+        counts.record("")
+    expected = [("2026-11-30", "", 1)]
+    assert records(db) == expected
+
+    # Reproduce SQLite's read-only fallback even when tests run as root.
+    connect = sqlite3.connect
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            sqlite3,
+            "connect",
+            lambda path, **kwargs: connect(
+                path.replace("mode=rw", "mode=ro"), **kwargs
+            ),
+        )
+        with pytest.raises(sqlite3.OperationalError, match="readonly"):
+            with closing(DailyCounts(db)):
+                pass
+
+    with closing(DailyCounts(db)):
+        assert records(db) == expected
+    assert records(db) == expected
 
 
 def test_missing_storage_and_count_failure(tmp_path, hosted, caplog):

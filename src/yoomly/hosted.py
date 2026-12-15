@@ -70,6 +70,9 @@ def _utc_date() -> str:
 class DailyCounts:
     """Open only a pre-provisioned database on the persistent host volume."""
 
+    _INCREMENT = """INSERT INTO counts(date, query, count) VALUES (?, ?, 1)
+                    ON CONFLICT(date, query) DO UPDATE SET count = count + 1"""
+
     def __init__(self, path: Path, today=_utc_date):
         self._today = today
         self._lock = Lock()
@@ -83,16 +86,17 @@ class DailyCounts:
         try:
             if self._db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
                 raise RuntimeError("Query count storage requires WAL support")
-            # Require a writable database even when the table already exists.
-            with self._db:
-                self._db.execute("BEGIN IMMEDIATE")
-                self._db.execute(
-                    """CREATE TABLE IF NOT EXISTS counts (
-                         date TEXT NOT NULL, query TEXT NOT NULL COLLATE BINARY,
-                         count INTEGER NOT NULL, PRIMARY KEY (date, query)
-                       ) WITHOUT ROWID"""
-                )
-                self._db.execute("SELECT date, query, count FROM counts LIMIT 0")
+            self._db.execute(
+                """CREATE TABLE IF NOT EXISTS counts (
+                     date TEXT NOT NULL, query TEXT NOT NULL COLLATE BINARY,
+                     count INTEGER NOT NULL, PRIMARY KEY (date, query)
+                   ) WITHOUT ROWID"""
+            )
+            # SQLite can fall back to read-only even with mode=rw. An existing
+            # table needs no schema write, so exercise the actual count update.
+            self._db.execute("BEGIN IMMEDIATE")
+            self._db.execute(self._INCREMENT, ("", ""))
+            self._db.rollback()
             # Startup may wait for a rollout. Once serving, keep a stuck
             # writer from tying up the HTTP workers for seconds per request.
             self._db.execute("PRAGMA busy_timeout=100")
@@ -106,11 +110,7 @@ class DailyCounts:
             LOG.error("Daily count write failed")
             return
         try:
-            self._db.execute(
-                """INSERT INTO counts(date, query, count) VALUES (?, ?, 1)
-                   ON CONFLICT(date, query) DO UPDATE SET count = count + 1""",
-                (day, query),
-            )
+            self._db.execute(self._INCREMENT, (day, query))
         except sqlite3.Error:
             LOG.error("Daily count write failed")
         finally:

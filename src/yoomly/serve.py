@@ -2,6 +2,7 @@
 
 import json
 import logging
+import socket
 from contextlib import ExitStack
 from functools import lru_cache
 from http import HTTPStatus
@@ -90,8 +91,16 @@ class Application:
     """One engine and one cache per service process."""
 
     def __init__(
-        self, engine: Yoomly, counts: DailyCounts | None = None, *, trusted_proxy=None
+        self,
+        engine: Yoomly,
+        counts: DailyCounts | None = None,
+        *,
+        trusted_proxy=None,
+        proxy_hostname=None,
     ):
+        self._proxy_hostname = proxy_hostname
+        if proxy_hostname:
+            trusted_proxy = socket.gethostbyname(proxy_hostname)
         self.trusted_proxy = canonical_ip(trusted_proxy) if trusted_proxy else None
         self.counts = counts
         self.limiter = RateLimit() if counts is not None else None
@@ -184,7 +193,14 @@ class Application:
 
         if self.limiter is not None:
             try:
-                allowed = self.limiter.allow(client_ip(environ, self.trusted_proxy))
+                # Docker can reassign the old address to another container.
+                # Check the local Docker DNS record before trusting a header.
+                proxy = self.trusted_proxy
+                if self._proxy_hostname and environ.get("HTTP_X_FORWARDED_FOR"):
+                    proxy = socket.gethostbyname(self._proxy_hostname)
+                allowed = self.limiter.allow(client_ip(environ, proxy))
+            except socket.gaierror:
+                return reply(503, _json({"error": "Proxy unavailable"}))
             except ValueError:
                 return reply(400, _json({"error": "Invalid client address"}))
             if not allowed:
@@ -228,7 +244,7 @@ class Application:
         )
 
 
-def serve(host, port, hosted_db=None, trusted_proxy=None):
+def serve(host, port, hosted_db=None, trusted_proxy=None, *, proxy_hostname=None):
     from waitress import serve as run
 
     with ExitStack() as stack:
@@ -236,7 +252,9 @@ def serve(host, port, hosted_db=None, trusted_proxy=None):
         if counts is not None:
             stack.callback(counts.close)
         engine = stack.enter_context(Yoomly())
-        app = Application(engine, counts, trusted_proxy=trusted_proxy)
+        app = Application(
+            engine, counts, trusted_proxy=trusted_proxy, proxy_hostname=proxy_hostname
+        )
         logging.getLogger("waitress").setLevel(logging.INFO)
         run(
             app,
