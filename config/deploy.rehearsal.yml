@@ -1,0 +1,35 @@
+# Only used with the disposable SSH target in the CI rehearsal.
+service: yoomly-rehearsal
+image: rehearsal/yoomly
+servers:
+  web: [127.0.0.1]
+
+registry:
+  server: 127.0.0.1:5297
+  username: rehearsal
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+ssh:
+  user: <%= ENV.fetch("TEST_SSH_USER") %>
+  port: "27529"
+  keys: ["<%= ENV.fetch("TEST_TARGET") %>/client"]
+  keys_only: true
+  config: false
+
+volumes:
+  - <%= ENV.fetch("TEST_DATA") %>:/data
+
+proxy:
+  host: yoomly.test
+  ssl: false
+  run:
+    bind_ips: ["127.0.0.1"]
+    http_port: 18097
+    https_port: 18497
+
+builder:
+  arch: <%= ENV.fetch("TEST_ARCH") %>
+  context: .
+
+deploy_timeout: 15

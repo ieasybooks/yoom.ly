@@ -2,6 +2,7 @@
 
 import io
 import json
+import socket
 import sqlite3
 import subprocess
 import sysconfig
@@ -253,6 +254,29 @@ def test_no_proxy_ignores_forwarded_addresses(hosted):
             hosted, {"query": "keef"}, HTTP_X_FORWARDED_FOR=f"192.0.2.{i}"
         )
         assert code == (200 if i < 3 else 429)
+
+
+def test_recreated_proxy_must_match_service_discovery(hosted, monkeypatch):
+    proxy = "192.0.2.1"
+    monkeypatch.setattr("yoomly.serve.socket.gethostbyname", lambda name: proxy)
+    app = Application(hosted._engine, hosted.counts, proxy_hostname="kamal-proxy")
+    app.limiter = RateLimit(lambda: 0)
+
+    def lookup(peer, client):
+        return call(app, {"query": "keef"}, ip=peer, HTTP_X_FORWARDED_FOR=client)[0]
+
+    for _ in range(3):
+        assert lookup(proxy, "192.0.2.99") == 200
+    proxy = "192.0.2.2"
+    assert lookup("192.0.2.1", "192.0.2.99") == 200
+    assert lookup(proxy, "192.0.2.99") == 429
+    assert lookup(proxy, "192.0.2.98") == 200
+
+    def unavailable(name):
+        raise socket.gaierror
+
+    monkeypatch.setattr("yoomly.serve.socket.gethostbyname", unavailable)
+    assert lookup(proxy, "192.0.2.98") == 503
 
 
 def test_concurrent_counts_on_cutover_and_restart(db):

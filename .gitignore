@@ -11,3 +11,4 @@ build/
 *.sqlite3-*
 node_modules/
 test-results/
+gha-creds-*.json

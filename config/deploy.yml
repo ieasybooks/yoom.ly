@@ -1,0 +1,20 @@
+require_destination: true
+service: yoomly
+image: ieasybooks/yoomly
+retain_containers: 3
+
+proxy:
+  host: yoom.ly
+  ssl: true
+  forward_headers: true
+  app_port: 8000
+  healthcheck:
+    path: /health
+  buffering:
+    max_request_body: 16384
+
+builder:
+  arch: arm64
+  driver: docker
+  args:
+    REVISION: "<%= ENV.fetch("YOOMLY_REVISION") %>"

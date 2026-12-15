@@ -1,0 +1,16 @@
+servers:
+  web:
+    - <%= ENV.fetch("GCP_VM") %>
+
+registry:
+  server: ghcr.io
+  username: <%= ENV.fetch("GITHUB_ACTOR") %>
+  password:
+    - KAMAL_REGISTRY_PASSWORD
+
+ssh:
+  user: ubuntu
+  proxy_command: gcloud compute start-iap-tunnel %h %p --listen-on-stdin --zone <%= ENV.fetch("GCP_ZONE") %> --project <%= ENV.fetch("GCP_PROJECT") %>
+
+volumes:
+  - /home/ubuntu/yoomly/data:/data
