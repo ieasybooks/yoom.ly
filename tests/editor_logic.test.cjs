@@ -3,7 +3,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const editor = require("./editor/editor.js");
+const editor = require("../src/yoomly/static/editor.js");
 
 
 function deferred() {

@@ -26,6 +26,6 @@ with yoomly.Yoomly() as engine:
     assert engine.suggest(\"nroo7\").words[0] == \"نروح\"
 "
       test "$(yoomly transliterate keef)" = كيف
-      python -I -m pytest -p no:cacheprovider -q /tests/test_reference.py
+      python -I -m pytest -p no:cacheprovider -q /tests/test_reference.py /tests/test_public.py
     ' offline "/$archive"
 done

@@ -11,7 +11,7 @@ readme = "README.md"
 license = "Apache-2.0"
 license-files = ["LICENSE", "LICENSE-MIT", "NOTICE", "MODEL_CARD.md"]
 authors = [{ name = "iEasyBooks" }]
-dependencies = ["numpy>=1.26"]
+dependencies = ["numpy>=1.26", "waitress>=3.0.2,<4"]
 
 [project.urls]
 Repository = "https://github.com/ieasybooks/yoom.ly"

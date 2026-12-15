@@ -1,6 +1,8 @@
 """Published API and CLI contracts for the same product engine."""
 
+import shutil
 import subprocess
+import sysconfig
 
 import pytest
 
@@ -85,7 +87,9 @@ def test_close():
 
 
 def run_cli(tmp_path, *args):
-    return subprocess.run(["yoomly", *args], cwd=tmp_path, capture_output=True)
+    executable = shutil.which("yoomly", path=sysconfig.get_path("scripts"))
+    assert executable, "Install this project in the test interpreter first"
+    return subprocess.run([executable, *args], cwd=tmp_path, capture_output=True)
 
 
 @pytest.mark.parametrize("command", ["suggest", "transliterate"])

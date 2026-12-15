@@ -1,0 +1,290 @@
+"""Test the same WSGI entry point used by the CLI and deployment."""
+
+import io
+import json
+import sqlite3
+import subprocess
+import sysconfig
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from pathlib import Path
+from unittest.mock import Mock
+
+import pytest
+from waitress.proxy_headers import proxy_headers_middleware
+
+from yoomly import Yoomly
+from yoomly.hosted import DailyCounts, RateLimit
+from yoomly.serve import API, Application
+
+
+def call(
+    app,
+    value=None,
+    *,
+    method="POST",
+    path=API,
+    ip="127.0.0.1",
+    mime="application/json",
+    **fields,
+):
+    raw = value if isinstance(value, bytes) else json.dumps(value).encode()
+    env = {
+        "REQUEST_METHOD": method,
+        "CONTENT_TYPE": mime,
+        "CONTENT_LENGTH": str(len(raw)),
+        "wsgi.input": io.BytesIO(raw),
+        "PATH_INFO": path,
+        "REMOTE_ADDR": ip,
+        **fields,
+    }
+    response = []
+    data = b"".join(
+        app(
+            env,
+            lambda status, headers: response.extend(
+                [int(status.split()[0]), dict(headers)]
+            ),
+        )
+    )
+    code, headers = response
+    if data and headers["Content-Type"].startswith("application/json"):
+        data = json.loads(data)
+    return code, headers, data
+
+
+@pytest.fixture(scope="module")
+def local():
+    with Yoomly() as engine:
+        yield Application(engine)
+
+
+@pytest.fixture
+def db(tmp_path):
+    path = tmp_path / "counts.sqlite3"
+    path.touch()
+    return path
+
+
+@pytest.fixture
+def hosted(local, db):
+    with closing(DailyCounts(db)) as counts:
+        app = Application(local._engine, counts)
+        app.limiter = RateLimit(lambda: 0)
+        yield app
+
+
+def records(path):
+    with closing(sqlite3.connect(path)) as conn:
+        return conn.execute(
+            "SELECT date, query, count FROM counts ORDER BY date,query"
+        ).fetchall()
+
+
+@pytest.mark.parametrize("limit", [1, 9, 50])
+def test_api_parity(local, limit):
+    for query, leader in [
+        ("mar7aba", "مرحبا"),
+        ("keef", "كيف"),
+        ("7alak", "حالك"),
+        ("biddi", "بدي"),
+        ("ms2ool", "مسؤول"),
+        ("nroo7", "نروح"),
+        ("walkitab", "والكتاب"),
+        ("inshallah", "إن شاء الله"),
+        ("baddi", "بدي"),
+        ("bitroo7", "بتروح"),
+        ("3oloom", "علوم"),
+        ("maktaba", "مكتبة"),
+        ("kitab", "كتاب"),
+        ("alkitab", "الكتاب"),
+    ]:
+        for text in [query, query.upper(), query.title()]:
+            code, headers, body = call(local, {"query": text, "limit": limit})
+            expected = local._engine.suggest(text, limit=limit)
+            assert code == 200
+            assert body == {
+                "query": text,
+                "visible_count": expected.visible_count,
+                "candidates": [
+                    {"word": c.word, "score": c.score, "source": c.source}
+                    for c in expected.candidates
+                ],
+            }
+            assert body["candidates"][0]["word"] == leader
+            assert headers["Access-Control-Allow-Origin"] == "*"
+            assert "Access-Control-Allow-Credentials" not in headers
+    assert len(call(local, {"query": "keef"})[2]["candidates"]) == 9
+
+
+@pytest.mark.parametrize(
+    "value", ["", "   ", "two words", "a-b", "a" * 22, "eid2020", "\U0001f319"]
+)
+def test_misses(local, value):
+    code, _, body = call(local, {"query": value})
+    assert code == 200
+    assert body == {"query": value, "visible_count": 0, "candidates": []}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        b"",
+        b"{",
+        b"\xff",
+        b'{"query": "x","query":"z"}',
+        b'{"query": "\\ud800"}',
+        b'{"query":"hi","limit":NaN}',
+        b'{"query":"hi","limit":9,"limit":8}',
+        {},
+        [],
+        None,
+        {"query": False},
+        {"query": None},
+        {"query": 123},
+        {"query": "a", "score_delta": 0},
+        *[{"query": "a", "limit": n} for n in (0, -1, 51, 1.0, "1", True, None, {})],
+    ],
+)
+def test_bad_request(local, bad):
+    code, headers, _ = call(local, bad)
+    assert code == 400 and headers["Access-Control-Allow-Origin"] == "*"
+
+
+def test_routes(local):
+    assert call(local, {"query": "keef"}, mime="text/plain")[0] == 400
+    assert call(local, method="GET", path="/api")[0] == 404
+    assert call(local, method="GET")[0] == 405
+    assert call(local, method="POST", path="/")[0] == 405
+    assert call(local, method="GET", path="/health")[2] == {"ok": True}
+    assert call(local, method="HEAD", path="/")[2] == b""
+    assert call(local, method="GET", path="/counts")[0] == 404
+    code, headers, body = call(local, method="GET", path="/")
+    assert code == 200 and b'id="editor"' in body
+    assert "font-src 'self'" in headers["Content-Security-Policy"]
+    for path in ("/static/editor.js", "/static/editor.css"):
+        assert call(local, method="GET", path=path)[0] == 200
+
+
+def test_burst_and_refill_and_expiry():
+    now = 0
+    limit = RateLimit(lambda: now)
+    for addr in ["::1", "0:0:0:0:0:0:0:1", "::1"]:
+        assert limit.allow(addr)
+    assert not limit.allow("::1")
+    assert limit.allow("192.0.2.1")
+    now = 99_999_999
+    assert not limit.allow("::1")
+    now += 1
+    assert limit.allow("::1")
+    assert not limit.allow("::1")
+    now += 1_000_000_000
+    assert [limit.allow("::1") for _ in range(4)] == [True, True, True, False]
+    assert len(limit._clients) == 1
+
+
+def test_hosted_counts_before_cache_and_throttle(hosted, db):
+    code, headers, data = call(hosted, method="OPTIONS")
+    assert (
+        code == 204
+        and data == b""
+        and headers["Access-Control-Allow-Methods"] == "POST"
+    )
+    assert headers["Access-Control-Allow-Headers"] == "Content-Type"
+    assert records(db) == []
+    for _ in range(3):
+        assert call(hosted, {"query": "keef"})[0] == 200
+    code, headers, _ = call(hosted, {"query": "keef"}, ip="::ffff:127.0.0.1")
+    assert code == 429 and headers["Retry-After"] == "1"
+    assert headers["Access-Control-Allow-Origin"] == "*"
+    assert "Retry-After" in headers["Access-Control-Expose-Headers"]
+    assert call(hosted, {"query": "keef", "limit": 1}, ip="192.0.2.1")[0] == 200
+    assert call(hosted, {"query": "KEEF"}, ip="192.0.2.1")[0] == 200
+    assert call(hosted, {"query": "two words"}, ip="192.0.2.1")[0] == 200
+    assert call(hosted, {"query": "keef", "limit": 0})[0] == 400
+    assert call(hosted, {"query": 3})[0] == 400
+    assert [(q, c) for _, q, c in records(db)] == [
+        ("KEEF", 1),
+        ("keef", 6),
+        ("two words", 1),
+    ]
+    info = hosted._cached.cache_info()
+    assert (info.maxsize, info.hits, info.misses) == (1024, 2, 4)
+
+
+def test_proxy_forwards_only_last_address_from_trusted_hop(hosted):
+    app = proxy_headers_middleware(
+        hosted,
+        trusted_proxy="192.0.2.5",
+        trusted_proxy_count=1,
+        trusted_proxy_headers={"x-forwarded-for"},
+    )
+
+    def lookup(peer, client):
+        return call(app, {"query": "keef"}, ip=peer, HTTP_X_FORWARDED_FOR=client)[0]
+
+    for i in range(3):
+        assert lookup("192.0.2.5", f"192.0.2.{i}, 192.0.2.44") == 200
+    assert lookup("192.0.2.5", "192.0.2.44") == 429
+    assert lookup("192.0.2.5", "192.0.2.45") == 200
+    assert lookup("192.0.2.44", "192.0.2.45") == 429
+
+
+def test_concurrent_counts_on_cutover_and_restart(db):
+    day = "2026-11-30"
+
+    def open_db():
+        return DailyCounts(db, today=lambda: day)
+
+    with closing(open_db()) as old, closing(open_db()) as new:
+        with ThreadPoolExecutor(8) as pool:
+            list(pool.map(lambda i: (old if i % 2 else new).record("biddi"), range(64)))
+        day = "2026-12-01"
+        old.record("biddi")
+    with closing(open_db()) as restarted:
+        restarted.record("biddi")
+        for token in ("A", "a", "أ", "أ", "x\x00y", "x\x00z", ""):
+            restarted.record(token)
+    rows = records(db)
+    assert len(rows) == 9
+    assert rows[0] == ("2026-11-30", "biddi", 64)
+    assert (day, "biddi", 2) in rows
+    with closing(sqlite3.connect(db)) as conn:
+        assert [r[1] for r in conn.execute("PRAGMA table_info(counts)")] == [
+            "date",
+            "query",
+            "count",
+        ]
+        with pytest.raises(sqlite3.OperationalError):
+            conn.execute("SELECT rowid FROM counts")
+
+
+def test_missing_storage_and_count_failure(tmp_path, hosted, caplog):
+    with pytest.raises(FileNotFoundError):
+        DailyCounts(tmp_path / "missing")
+    hosted.counts.close()
+    assert call(hosted, {"query": "private-example"})[0] == 200
+    assert "write failed" in caplog.text
+    assert "private-example" not in caplog.text and "127.0.0.1" not in caplog.text
+
+
+def test_shared_computation_and_errors_are_not_cached(local, caplog):
+    engine = Mock()
+    engine.suggest.side_effect = RuntimeError("private")
+    app = Application(engine)
+    assert call(app, {"query": "private"})[0] == 503
+    assert "private" not in caplog.text
+    engine.suggest.side_effect = local._engine.suggest
+    with ThreadPoolExecutor(4) as pool:
+        answers = list(pool.map(lambda _: call(app, {"query": "private"}), range(8)))
+    assert all(code == 200 for code, _, _ in answers)
+    assert engine.suggest.call_count == 2
+
+
+def test_cli_rejects_bad_port_or_missing_volume(tmp_path):
+    cli = Path(sysconfig.get_path("scripts")) / "yoomly"
+    for option in (["--port", "80000"], ["--hosted-db", str(tmp_path / "missing")]):
+        result = subprocess.run(
+            [cli, "serve", *option], capture_output=True, timeout=10
+        )
+        assert result.returncode == 2 and not result.stdout
