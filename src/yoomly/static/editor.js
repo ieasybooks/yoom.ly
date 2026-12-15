@@ -127,16 +127,6 @@
     ) {
       throw new TypeError("suggestion visible_count is invalid");
     }
-    for (const field of ["elapsed_ms", "queue_ms", "compute_ms"]) {
-      if (
-        typeof payload[field] !== "number"
-        || !Number.isFinite(payload[field])
-        || payload[field] < 0
-      ) {
-        throw new TypeError(`suggestion ${field} is invalid`);
-      }
-    }
-
     const candidates = payload.candidates.map((candidate) => {
       if (
         !candidate
@@ -160,32 +150,15 @@
     return Object.freeze({
       candidates: Object.freeze(candidates),
       visibleCount: payload.visible_count,
-      elapsedMs: payload.elapsed_ms,
-      queueMs: payload.queue_ms,
-      computeMs: payload.compute_ms,
     });
   }
 
-  function formatLatencyStatus(result, roundTripMs, totalMs) {
-    const values = [
-      result && result.computeMs,
-      result && result.queueMs,
-      roundTripMs,
-      totalMs,
-    ];
-    if (
-      values.some(
-        (value) => typeof value !== "number" || !Number.isFinite(value) || value < 0,
-      )
-    ) {
-      throw new TypeError("latency values must be finite non-negative numbers");
-    }
-    return (
-      `${totalMs.toFixed(0)} ms إجمالي · `
-      + `${roundTripMs.toFixed(0)} ms طلب · `
-      + `${result.computeMs.toFixed(1)} ms محرك · `
-      + `${result.queueMs.toFixed(1)} ms انتظار`
-    );
+  function retryDelay(value) {
+    // Retry-After is either a whole number of seconds or an HTTP date.
+    if (typeof value !== "string" || !value.trim()) return 1000;
+    if (/^\d+$/.test(value)) return Math.min(Number(value) * 1000, REQUEST_TIMEOUT_MS);
+    const date = Date.parse(value);
+    return Number.isFinite(date) ? Math.min(REQUEST_TIMEOUT_MS, Math.max(0, date - Date.now())) : 1000;
   }
 
   function putBounded(cache, key, value, limit = CACHE_LIMIT) {
@@ -289,6 +262,7 @@
     const announcer = required("announcer");
     const fetchSuggestions = options.fetch || win.fetch.bind(win);
     const cache = new Map();
+    const message = (ar, en) => doc.documentElement?.lang === "en" ? en : ar;
 
     const state = {
       phase: PHASES.IDLE,
@@ -343,11 +317,37 @@
       status.dataset.state = kind;
     }
 
-    function announce(message) {
+    let announcementTimer = null;
+    let announcementVersion = 0;
+    function cancelAnnouncement() {
+      announcementVersion += 1;
+      win.clearTimeout(announcementTimer);
+      announcementTimer = null;
       announcer.textContent = "";
+    }
+
+    function announce(text) {
+      cancelAnnouncement();
+      const version = announcementVersion;
       win.requestAnimationFrame(() => {
-        announcer.textContent = message;
+        if (version === announcementVersion) announcer.textContent = text;
       });
+    }
+
+    function announceSuggestions() {
+      cancelAnnouncement();
+      const context = state.context;
+      announcementTimer = win.setTimeout(() => {
+        if (!tokenMatchesContext(context) || !hasResolvedMenu()) return;
+        const count = state.candidates.length;
+        const first = state.candidates[0]?.word;
+        if (state.selection.kind === "literal") {
+          announce(count ? message("كما كتبتها", "Keep as typed")
+            : message("لا توجد اقتراحات عربية.", "No Arabic suggestions."));
+        } else {
+          announce(message(`${first}، عدد الاقتراحات ${count}`, `${first}, ${count} suggestion${count === 1 ? "" : "s"}`));
+        }
+      }, 500);
     }
 
     function selectionSignature() {
@@ -384,6 +384,7 @@
     }
 
     function invalidateMenu() {
+      cancelAnnouncement();
       state.allowLineBreak = false;
       state.context = null;
       state.candidates = Object.freeze([]);
@@ -468,7 +469,7 @@
         const timer = win.setTimeout(() => {
           if (state.composing) {
             clearMenu();
-            setStatus("جارٍ الإدخال…");
+            setStatus(message("جارٍ الإدخال…", "Typing…"));
           } else {
             showLoading();
             placePopup();
@@ -499,11 +500,11 @@
       }
       hidePopup();
       if (phase === PHASES.DISABLED) {
-        setStatus("التعريب متوقف");
+        setStatus(message("التعريب متوقف", "Conversion off"));
       } else if (phase === PHASES.COMPOSING) {
-        setStatus("جارٍ الإدخال…");
+        setStatus(message("جارٍ الإدخال…", "Typing…"));
       } else {
-        setStatus("جاهز");
+        setStatus(message("جاهز", "Ready"));
       }
     }
 
@@ -533,6 +534,18 @@
       };
     }
 
+    function reflowPopup() {
+      // Resizing a focused textarea can leave the current line below its
+      // scrollport. Reveal it without scrolling the rest of the page.
+      if (!popup.hidden && doc.activeElement === editor) {
+        const caret = caretBox();
+        const bottom = editor.offsetTop + editor.clientHeight;
+        if (caret.bottom > bottom) editor.scrollTop += caret.bottom - bottom;
+        else if (caret.top < editor.offsetTop) editor.scrollTop += caret.top - editor.offsetTop;
+      }
+      placePopup();
+    }
+
     function placePopup() {
       if (popup.hidden) return;
       const caret = caretBox();
@@ -545,10 +558,12 @@
 
       // Pick the side from the available space, independent of the number
       // of results. A long list scrolls instead of covering the current line.
-      const below = caret.bottom + 4;
-      const above = caret.top - 4;
-      const roomBelow = viewportBottom - wrapRect.top - 8 - below;
-      const roomAbove = above - Math.max(8, viewportTop - wrapRect.top + 8);
+      const minTop = Math.max(8, viewportTop - wrapRect.top + 8);
+      const maxBottom = viewportBottom - wrapRect.top - 8;
+      const below = Math.max(minTop, caret.bottom + 4);
+      const above = Math.min(maxBottom, caret.top - 4);
+      const roomBelow = maxBottom - below;
+      const roomAbove = above - minTop;
       const space = Math.max(0, roomBelow, roomAbove);
       popup.style.setProperty("--available-height", `${space}px`);
       const top = roomBelow >= roomAbove ? below : above - popup.offsetHeight;
@@ -565,7 +580,7 @@
       state.popupAnchor = { left, top: caret.top, width: wrap.clientWidth };
 
       popup.style.left = `${left}px`;
-      popup.style.top = `${Math.max(8, viewportTop - wrapRect.top + 8, top)}px`;
+      popup.style.top = `${Math.max(minTop, top)}px`;
     }
 
     function selectedPosition() {
@@ -589,6 +604,7 @@
     }
 
     function renderMenu(shouldAnnounce = false) {
+      cancelAnnouncement();
       if (!state.context) return;
       resetPopupPresentation();
       const shown = visibleLength(
@@ -631,7 +647,7 @@
 
       const hiddenCount = state.candidates.length - shown;
       showMore.hidden = state.expanded || hiddenCount === 0;
-      showMore.textContent = `المزيد ▾ (${hiddenCount})`;
+      showMore.textContent = message("المزيد", "Show more") + " (" + hiddenCount + ")";
       popup.hidden = false;
       editor.setAttribute("aria-expanded", "true");
       editor.setAttribute(
@@ -643,17 +659,18 @@
       placePopup();
 
       const selected = doc.getElementById(editor.getAttribute("aria-activedescendant"));
-      if (selected) selected.scrollIntoView({ block: "nearest" });
-      if (shouldAnnounce) {
-        announce(
-          state.candidates.length
-            ? `${state.visibleCount} اقتراحات ظاهرة من ${state.candidates.length}`
-            : "لا توجد اقتراحات عربية؛ النص اللاتيني متاح",
-        );
+      if (selected) {
+        // Scrolling the page here moves the word under a touch or mouse.
+        const offset = selected.offsetTop;
+        if (offset < popup.scrollTop) popup.scrollTop = offset;
+        else if (offset + selected.offsetHeight > popup.scrollTop + popup.clientHeight) {
+          popup.scrollTop = offset + selected.offsetHeight - popup.clientHeight;
+        }
       }
+      if (shouldAnnounce) announceSuggestions();
     }
 
-    function activate(context, result, roundTripMs = null) {
+    function activate(context, result) {
       if (!tokenMatchesContext(context)) return;
       state.candidates = result.candidates;
       state.visibleCount = result.visibleCount;
@@ -666,17 +683,7 @@
         state.selection.kind === "candidate" ? PHASES.OPEN : PHASES.LITERAL,
       );
       renderMenu(true);
-      if (roundTripMs !== null) {
-        setStatus(
-          formatLatencyStatus(
-            result,
-            roundTripMs,
-            Math.max(0, win.performance.now() - context.startedAt),
-          ),
-        );
-      } else {
-        setStatus("فوري · مخزّن");
-      }
+      setStatus(message("جاهز", "Ready"));
     }
 
     function scheduleRequest() {
@@ -692,6 +699,10 @@
       finishedText = "";
     }
 
+    function reportMissedWord() {
+      showToast(message("بقيت الكلمة كما كتبتها.", "Word kept as typed."), "error");
+    }
+
     function pruneFinished() {
       // Waiting behind successful requests is different from a stalled
       // connection. Still bound the age of every deferred replacement.
@@ -703,6 +714,7 @@
           && !cache.has(finished[0].normalized);
         if (!stalled && age < MAX_WORD_AGE_MS) break;
         finished.shift();
+        reportMissedWord();
       }
       // An edit or caret move back into a word cancels it and every later
       // word. Never find a new occurrence of the same spelling elsewhere.
@@ -811,6 +823,29 @@
       if (!native) notifyReplacement(word);
     }
 
+    function waitForRetry(signal, delay) {
+      return new Promise((resolve) => {
+        const timer = win.setTimeout(done, delay);
+        function done() {
+          signal.removeEventListener("abort", done);
+          win.clearTimeout(timer);
+          resolve();
+        }
+        signal.addEventListener("abort", done, { once: true });
+        if (signal.aborted) done();
+      });
+    }
+
+    function lookup(context, signal) {
+      return fetchSuggestions("/v1/suggest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "omit",
+        body: JSON.stringify({ query: context.normalized }),
+        signal,
+      });
+    }
+
     async function requestSuggestions(context, signal, abort) {
       if (preview === context) preview = null;
       if (tokenMatchesContext(context)) {
@@ -818,7 +853,6 @@
       } else if (finished[0] !== context) {
         return;
       }
-      const started = win.performance.now();
       let timedOut = false;
       let deferred = false;
       const timeout = win.setTimeout(() => {
@@ -829,12 +863,18 @@
       try {
         let result = cache.get(context.normalized);
         if (!result) {
-          const response = await fetchSuggestions(
-            `/api?query=${encodeURIComponent(context.normalized)}`,
-            { signal },
-          );
+          let response = await lookup(context, signal);
+          if (response.status === 429 && finished[0] === context && !signal.aborted) {
+            await waitForRetry(signal, retryDelay(response.headers.get("Retry-After")));
+            if (timedOut) throw new Error("retry delay exceeded the timeout");
+            pruneFinished();
+            if (signal.aborted || finished[0] !== context || !toggle.checked
+                || doc.activeElement !== editor) return;
+            response = await lookup(context, signal);
+          }
           if (!response.ok) throw new Error(`suggestion request failed: ${response.status}`);
           result = parseSuggestionResponse(await response.json(), context.normalized);
+          if (timedOut) throw new Error("request timed out");
           if (signal.aborted) return;
           putBounded(cache, context.normalized, result);
         }
@@ -851,15 +891,20 @@
             replaceFinished(context, word);
           }
         } else if (tokenMatchesContext(context)) {
-          activate(context, result, win.performance.now() - started);
+          activate(context, result);
         }
       } catch (error) {
         if (error && error.name === "AbortError" && !timedOut) return;
-        if (!tokenMatchesContext(context)) return;
-        clearMenu();
-        setPhase(PHASES.ERROR);
-        setStatus("تعذر تحميل الاقتراحات", "error");
-        announce("تعذر تحميل اقتراحات التحويل");
+        const problem = message("تعذر تحميل الاقتراحات", "Suggestions unavailable");
+        if (finished[0] === context) {
+          // An older failure must not disturb the menu for the next word.
+          reportMissedWord();
+        } else if (tokenMatchesContext(context)) {
+          clearMenu();
+          setPhase(PHASES.ERROR);
+          setStatus(problem, "error");
+          announce(problem);
+        }
       } finally {
         win.clearTimeout(timeout);
         if (!deferred && finished[0] === context) finished.shift();
@@ -877,7 +922,7 @@
       const token = currentToken();
       if (!extendsWord(state.heldMenu.word, token) || editor.selectionStart !== token.end) {
         clearMenu();
-        setStatus("جارٍ الإدخال…");
+        setStatus(message("جارٍ الإدخال…", "Typing…"));
       } else {
         placePopup();
       }
@@ -904,19 +949,19 @@
       if (!toggle.checked) {
         hidePopup();
         setPhase(PHASES.DISABLED);
-        setStatus("التعريب متوقف");
+        setStatus(message("التعريب متوقف", "Conversion off"));
         return;
       }
       if (state.composing) {
         hidePopup();
         setPhase(PHASES.COMPOSING);
-        setStatus("جارٍ الإدخال…");
+        setStatus(message("جارٍ الإدخال…", "Typing…"));
         return;
       }
       if (doc.activeElement !== editor) {
         hidePopup();
         setPhase(PHASES.IDLE);
-        setStatus("جاهز");
+        setStatus(message("جاهز", "Ready"));
         return;
       }
 
@@ -925,7 +970,7 @@
         state.literalPreferenceStart = null;
         hidePopup();
         setPhase(PHASES.IDLE);
-        setStatus("جاهز");
+        setStatus(message("جاهز", "Ready"));
         return;
       }
       if (
@@ -937,7 +982,6 @@
       const context = {
         ...token,
         revision: state.revision,
-        startedAt: win.performance.now(),
       };
       const sameWord = extendsWord(previous, token) || extendsWord(token, previous);
       if (!sameWord) state.popupAnchor = null;
@@ -1026,6 +1070,7 @@
       const position = nextSelection(selectedPosition(), direction, count);
       setSelectionFromPosition(position);
       renderMenu(false);
+      announce(state.candidates[position]?.word ?? message("كما كتبتها", "Keep as typed"));
     }
 
     function expandSuggestions() {
@@ -1039,7 +1084,7 @@
       }
       state.expanded = true;
       renderMenu(false);
-      announce(`عُرضت كل الاقتراحات وعددها ${state.candidates.length}`);
+      announce(message("عدد الاقتراحات ", "All suggestions, ") + state.candidates.length);
       try {
         editor.focus({ preventScroll: true });
       } catch (_error) {
@@ -1172,9 +1217,9 @@
       }
 
       if (copied) {
-        showToast("نُسخ");
+        showToast(message("نُسخ", "Copied"));
       } else {
-        showToast("تعذر النسخ", "error");
+        showToast(message("تعذر النسخ", "Could not copy"), "error");
       }
     }
 
@@ -1183,10 +1228,10 @@
       try {
         const response = await fetchSuggestions("/health");
         if (!response.ok) throw new Error(`health request failed: ${response.status}`);
-        if (state.statusVersion === statusVersion) setStatus("جاهز");
+        if (state.statusVersion === statusVersion) setStatus(message("جاهز", "Ready"));
       } catch (_error) {
         if (state.statusVersion === statusVersion) {
-          setStatus("الخادم غير متصل", "error");
+          setStatus(message("الخادم غير متصل", "Server offline"), "error");
         }
       }
     }
@@ -1220,6 +1265,7 @@
     });
     editor.addEventListener("blur", () => {
       cancelFinished();
+      cancelAnnouncement();
       if (state.blurTimer !== null) win.clearTimeout(state.blurTimer);
       state.blurTimer = win.setTimeout(() => {
         state.blurTimer = null;
@@ -1322,20 +1368,37 @@
         cancelFinished();
         state.literalPreferenceStart = null;
         closeSuggestions(PHASES.DISABLED);
-        announce("أُوقف التعريب");
+        announce(message("أُوقف التعريب", "Conversion off"));
       } else {
-        announce("فُعّل التعريب");
+        announce(message("فُعّل التعريب", "Conversion on"));
         queueSync();
       }
     });
     copyButton.addEventListener("click", copyText);
-    win.addEventListener("resize", placePopup);
+    doc.getElementById("confirm-clear")?.addEventListener("click", () => {
+      doc.getElementById("clear-dialog").close();
+      cancelFinished();
+      closeSuggestions();
+      editor.focus();
+      const native = editRange({ start: 0, end: editor.value.length }, "");
+      editor.setSelectionRange(0, 0);
+      if (!native) notifyReplacement("");
+      queueSync();
+    });
+    doc.fonts?.ready.then(reflowPopup);
+    doc.addEventListener("languagechange", () => {
+      if (state.phase === PHASES.DISABLED) setStatus(message("التعريب متوقف", "Conversion off"));
+      else if (state.phase === PHASES.ERROR) setStatus(message("تعذر تحميل الاقتراحات", "Suggestions unavailable"), "error");
+      else setStatus(message("جاهز", "Ready"));
+      if (hasResolvedMenu()) renderMenu(true);
+    });
+    win.addEventListener("resize", reflowPopup);
     if (win.visualViewport) {
-      win.visualViewport.addEventListener("resize", placePopup);
+      win.visualViewport.addEventListener("resize", reflowPopup);
       win.visualViewport.addEventListener("scroll", placePopup);
     }
     if (typeof win.ResizeObserver === "function") {
-      const observer = new win.ResizeObserver(placePopup);
+      const observer = new win.ResizeObserver(reflowPopup);
       observer.observe(editor);
       observer.observe(wrap);
     }
@@ -1359,7 +1422,7 @@
     REQUEST_TIMEOUT_MS,
     PHASES,
     createLatestRequestQueue,
-    formatLatencyStatus,
+    retryDelay,
     mountEditor,
     nextSelection,
     parseSuggestionResponse,

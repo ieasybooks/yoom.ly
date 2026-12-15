@@ -2,56 +2,127 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>يملي البديل — تجربة</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="اكتب بالعربية باستخدام الحروف اللاتينية والأرقام. Type in Arabizi and choose Arabic spellings as you go.">
+  <title>يُملي — اكتب بالعربية</title>
+  <link rel="icon" href="/static/mark.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/naskh.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/plex.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/static/inter.woff2" as="font" type="font/woff2" crossorigin>
+  <script src="/static/preferences.js"></script>
   <link rel="stylesheet" href="/static/editor.css">
   <script src="/static/editor.js" defer></script>
 </head>
 <body>
-  <main>
-    <header>
-      <h1>يملي <span>البديل</span></h1>
-      <div id="status" data-state="loading">…</div>
-    </header>
+  <header class="masthead">
+    <div class="identity">
+      <h1><a href="/" aria-label="الصفحة الرئيسية" data-label="Homepage">
+        <span class="mark" aria-hidden="true"></span>
+        <bdi data-en="Yoom.ly">يُملي</bdi>
+      </a></h1>
+      <p data-en="Write Arabic with Latin letters.">اكتب العربية بحروف لاتينية.</p>
+    </div>
+    <div class="settings">
+      <button type="button" id="language"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M11 5a.75.75 0 0 1 .688.452l3.25 7.5a.75.75 0 1 1-1.376.596L12.89 12H9.109l-.67 1.548a.75.75 0 1 1-1.377-.596l3.25-7.5A.75.75 0 0 1 11 5Zm-1.24 5.5h2.48L11 7.636 9.76 10.5ZM5 1a.75.75 0 0 1 .75.75v1.261a25.27 25.27 0 0 1 2.598.211.75.75 0 1 1-.2 1.487c-.22-.03-.44-.056-.662-.08A12.939 12.939 0 0 1 5.92 8.058c.237.304.488.595.752.873a.75.75 0 0 1-1.086 1.035A13.075 13.075 0 0 1 5 9.307a13.068 13.068 0 0 1-2.841 2.546.75.75 0 0 1-.827-1.252A11.566 11.566 0 0 0 4.08 8.057a12.991 12.991 0 0 1-.554-.938.75.75 0 1 1 1.323-.707c.049.09.099.181.15.271.388-.68.708-1.405.952-2.164a23.941 23.941 0 0 0-4.1.19.75.75 0 0 1-.2-1.487c.853-.114 1.72-.185 2.598-.211V1.75A.75.75 0 0 1 5 1Z" clip-rule="evenodd"/></svg><bdi data-en="العربية">English</bdi></button>
+      <details id="appearance">
+        <summary aria-label="المظهر" data-label="Appearance">
+          <span data-current="system"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M2 4.25A2.25 2.25 0 0 1 4.25 2h7.5A2.25 2.25 0 0 1 14 4.25v5.5A2.25 2.25 0 0 1 11.75 12h-1.312c.1.128.21.248.328.36a.75.75 0 0 1 .234.545v.345a.75.75 0 0 1-.75.75h-4.5a.75.75 0 0 1-.75-.75v-.345a.75.75 0 0 1 .234-.545c.118-.111.228-.232.328-.36H4.25A2.25 2.25 0 0 1 2 9.75v-5.5Zm2.25-.75a.75.75 0 0 0-.75.75v4.5c0 .414.336.75.75.75h7.5a.75.75 0 0 0 .75-.75v-4.5a.75.75 0 0 0-.75-.75h-7.5Z" clip-rule="evenodd"/></svg></span>
+          <span data-current="light"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 8 1ZM10.5 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM12.95 4.11a.75.75 0 1 0-1.06-1.06l-1.062 1.06a.75.75 0 0 0 1.061 1.062l1.06-1.061ZM15 8a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 15 8ZM11.89 12.95a.75.75 0 0 0 1.06-1.06l-1.06-1.062a.75.75 0 0 0-1.062 1.061l1.061 1.06ZM8 12a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 8 12ZM5.172 11.89a.75.75 0 0 0-1.061-1.062L3.05 11.89a.75.75 0 1 0 1.06 1.06l1.06-1.06ZM4 8a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 4 8ZM4.11 5.172A.75.75 0 0 0 5.173 4.11L4.11 3.05a.75.75 0 1 0-1.06 1.06l1.06 1.06Z"/></svg></span>
+          <span data-current="dark"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M14.438 10.148c.19-.425-.321-.787-.748-.601A5.5 5.5 0 0 1 6.453 2.31c.186-.427-.176-.938-.6-.748a6.501 6.501 0 1 0 8.585 8.586Z"/></svg></span>
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M4.22 6.22a.75.75 0 0 1 1.06 0L8 8.94l2.72-2.72a.75.75 0 1 1 1.06 1.06l-3.25 3.25a.75.75 0 0 1-1.06 0L4.22 7.28a.75.75 0 0 1 0-1.06Z" clip-rule="evenodd"/></svg>
+        </summary>
+        <div class="theme-options surface">
+          <button type="button" data-theme="system"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M2 4.25A2.25 2.25 0 0 1 4.25 2h7.5A2.25 2.25 0 0 1 14 4.25v5.5A2.25 2.25 0 0 1 11.75 12h-1.312c.1.128.21.248.328.36a.75.75 0 0 1 .234.545v.345a.75.75 0 0 1-.75.75h-4.5a.75.75 0 0 1-.75-.75v-.345a.75.75 0 0 1 .234-.545c.118-.111.228-.232.328-.36H4.25A2.25 2.25 0 0 1 2 9.75v-5.5Zm2.25-.75a.75.75 0 0 0-.75.75v4.5c0 .414.336.75.75.75h7.5a.75.75 0 0 0 .75-.75v-4.5a.75.75 0 0 0-.75-.75h-7.5Z" clip-rule="evenodd"/></svg><span data-en="System">النظام</span><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M12.416 3.376a.75.75 0 0 1 .208 1.04l-5 7.5a.75.75 0 0 1-1.154.114l-3-3a.75.75 0 0 1 1.06-1.06l2.353 2.353 4.493-6.74a.75.75 0 0 1 1.04-.207Z" clip-rule="evenodd"/></svg></button>
+          <button type="button" data-theme="light"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 1a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 8 1ZM10.5 8a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM12.95 4.11a.75.75 0 1 0-1.06-1.06l-1.062 1.06a.75.75 0 0 0 1.061 1.062l1.06-1.061ZM15 8a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 15 8ZM11.89 12.95a.75.75 0 0 0 1.06-1.06l-1.06-1.062a.75.75 0 0 0-1.062 1.061l1.061 1.06ZM8 12a.75.75 0 0 1 .75.75v1.5a.75.75 0 0 1-1.5 0v-1.5A.75.75 0 0 1 8 12ZM5.172 11.89a.75.75 0 0 0-1.061-1.062L3.05 11.89a.75.75 0 1 0 1.06 1.06l1.06-1.06ZM4 8a.75.75 0 0 1-.75.75h-1.5a.75.75 0 0 1 0-1.5h1.5A.75.75 0 0 1 4 8ZM4.11 5.172A.75.75 0 0 0 5.173 4.11L4.11 3.05a.75.75 0 1 0-1.06 1.06l1.06 1.06Z"/></svg><span data-en="Light">فاتح</span><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M12.416 3.376a.75.75 0 0 1 .208 1.04l-5 7.5a.75.75 0 0 1-1.154.114l-3-3a.75.75 0 0 1 1.06-1.06l2.353 2.353 4.493-6.74a.75.75 0 0 1 1.04-.207Z" clip-rule="evenodd"/></svg></button>
+          <button type="button" data-theme="dark"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M14.438 10.148c.19-.425-.321-.787-.748-.601A5.5 5.5 0 0 1 6.453 2.31c.186-.427-.176-.938-.6-.748a6.501 6.501 0 1 0 8.585 8.586Z"/></svg><span data-en="Dark">داكن</span><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M12.416 3.376a.75.75 0 0 1 .208 1.04l-5 7.5a.75.75 0 0 1-1.154.114l-3-3a.75.75 0 0 1 1.06-1.06l2.353 2.353 4.493-6.74a.75.75 0 0 1 1.04-.207Z" clip-rule="evenodd"/></svg></button>
+        </div>
+      </details>
+      <button type="button" class="mobile icon" data-open="menu" aria-label="القائمة" data-label="Menu"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M2 3.75A.75.75 0 0 1 2.75 3h10.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 3.75ZM2 8a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H2.75A.75.75 0 0 1 2 8Zm0 4.25a.75.75 0 0 1 .75-.75h10.5a.75.75 0 0 1 0 1.5H2.75a.75.75 0 0 1-.75-.75Z" clip-rule="evenodd"/></svg></button>
+    </div>
+  </header>
 
-    <label class="sr-only" for="editor">نص للتحويل من الأحرف اللاتينية إلى العربية</label>
+  <main>
+    <div class="toolbar">
+      <label class="conversion" for="transliteration-toggle">
+        <input id="transliteration-toggle" name="conversion" type="checkbox" role="switch" checked>
+        <span data-en="Convert">التحويل</span>
+      </label>
+      <div class="tools">
+        <button type="button" class="help-button" data-open="help" aria-label="المساعدة" data-label="Help">
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M15 8A7 7 0 1 1 1 8a7 7 0 0 1 14 0Zm-6 3.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0ZM7.293 5.293a1 1 0 1 1 .99 1.667c-.459.134-1.033.566-1.033 1.29v.25a.75.75 0 1 0 1.5 0v-.115a2.5 2.5 0 1 0-2.518-4.153.75.75 0 1 0 1.061 1.06Z" clip-rule="evenodd"/></svg><span class="desktop" data-en="Help">المساعدة</span>
+        </button>
+        <button type="button" id="clear" data-open="clear-dialog"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path fill-rule="evenodd" d="M5 3.25V4H2.75a.75.75 0 0 0 0 1.5h.3l.815 8.15A1.5 1.5 0 0 0 5.357 15h5.285a1.5 1.5 0 0 0 1.493-1.35l.815-8.15h.3a.75.75 0 0 0 0-1.5H11v-.75A2.25 2.25 0 0 0 8.75 1h-1.5A2.25 2.25 0 0 0 5 3.25Zm2.25-.75a.75.75 0 0 0-.75.75V4h3v-.75a.75.75 0 0 0-.75-.75h-1.5ZM6.05 6a.75.75 0 0 1 .787.713l.275 5.5a.75.75 0 0 1-1.498.075l-.275-5.5A.75.75 0 0 1 6.05 6Zm3.9 0a.75.75 0 0 1 .712.787l-.275 5.5a.75.75 0 0 1-1.498-.075l.275-5.5a.75.75 0 0 1 .786-.711Z" clip-rule="evenodd"/></svg><span data-en="Clear">مسح</span></button>
+        <button type="button" id="copy" class="primary"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.5 3.5A1.5 1.5 0 0 1 7 2h2.879a1.5 1.5 0 0 1 1.06.44l2.122 2.12a1.5 1.5 0 0 1 .439 1.061V9.5A1.5 1.5 0 0 1 12 11V8.621a3 3 0 0 0-.879-2.121L9 4.379A3 3 0 0 0 6.879 3.5H5.5Z"/><path d="M4 5a1.5 1.5 0 0 0-1.5 1.5v6A1.5 1.5 0 0 0 4 14h5a1.5 1.5 0 0 0 1.5-1.5V8.621a1.5 1.5 0 0 0-.44-1.06L7.94 5.439A1.5 1.5 0 0 0 6.878 5H4Z"/></svg><span data-en="Copy">نسخ</span></button>
+      </div>
+    </div>
     <div id="editor-wrap" data-phase="idle">
-      <textarea
-        id="editor"
-        dir="rtl"
-        spellcheck="false"
-        autocomplete="off"
-        autocapitalize="off"
-        autocorrect="off"
-        aria-autocomplete="list"
-        aria-controls="suggestions"
-        aria-expanded="false"
-        aria-describedby="instructions"
-        placeholder="اكتب بالحروف اللاتينية…  marhaba ya sadi8i"
-      ></textarea>
+      <textarea id="editor" dir="rtl" lang="ar" spellcheck="false" name="text" autocomplete="off"
+        autocapitalize="off" autocorrect="off" aria-autocomplete="list" aria-controls="suggestions"
+        aria-expanded="false" aria-describedby="instructions" aria-label="مساحة الكتابة" data-label="Writing area"
+        placeholder="ابدأ الكتابة بحروف لاتينية…"></textarea>
       <div id="caret-mirror" aria-hidden="true"></div>
-      <div id="suggestion-popup" hidden>
-        <div id="suggestions" role="listbox" aria-label="اقتراحات التحويل"></div>
+      <div id="examples">
+        <span data-en="Try">جرّب</span>
+        <button type="button" data-example="keef" dir="ltr"><bdi>keef</bdi><span>→</span><bdi lang="ar">كيف</bdi></button>
+        <button type="button" data-example="maktaba" dir="ltr"><bdi>maktaba</bdi><span>→</span><bdi lang="ar">مكتبة</bdi></button>
+      </div>
+      <div id="suggestion-popup" class="surface" dir="rtl" hidden>
+        <div id="suggestions" role="listbox" lang="ar" aria-label="الاقتراحات" data-label="Suggestions"></div>
         <button id="show-more" type="button" hidden></button>
       </div>
     </div>
-
-    <footer>
-      <span id="instructions">
-        <kbd>مسافة</kbd> اختيار &nbsp;
-        <kbd>↓</kbd><kbd>↑</kbd> تنقّل &nbsp;
-        <kbd>Esc</kbd> لاتينية
-      </span>
-      <div class="spacer"></div>
-      <label class="toggle">
-        <input type="checkbox" id="transliteration-toggle" checked>
-        تعريب
-      </label>
-      <button class="ghost" id="copy" type="button">نسخ</button>
-    </footer>
+    <div class="guide">
+      <div id="instructions">
+        <span><kbd data-en="Space">مسافة</kbd><span data-en="Accept">اعتماد</span></span>
+        <span><kbd>↑</kbd><kbd>↓</kbd><span data-en="Choose">تنقّل</span></span>
+        <span><kbd>Esc</kbd><span data-en="Keep original">إبقاء الكلمة</span></span>
+      </div>
+      <div id="status" data-state="ready"></div>
+    </div>
   </main>
 
-  <div id="announcer" class="sr-only" role="status" aria-live="polite"></div>
+  <footer class="desktop">
+    <nav aria-label="روابط" data-label="Links">
+      <a href="https://github.com/ieasybooks/yoom.ly#api" data-en="Developers">للمطورين</a>
+      <a href="https://github.com/ieasybooks/yoom.ly">GitHub</a>
+    </nav>
+    <a href="https://github.com/ieasybooks" dir="ltr">iEasyBooks</a>
+  </footer>
+
+  <dialog id="help" aria-labelledby="help-title">
+    <div class="dialog-heading">
+      <h2 id="help-title" data-en="How to type">كيف تكتب؟</h2>
+      <button type="button" class="icon" data-close aria-label="إغلاق" data-label="Close"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.28 4.22a.75.75 0 0 0-1.06 1.06L6.94 8l-2.72 2.72a.75.75 0 1 0 1.06 1.06L8 9.06l2.72 2.72a.75.75 0 1 0 1.06-1.06L9.06 8l2.72-2.72a.75.75 0 0 0-1.06-1.06L8 6.94 5.28 4.22Z"/></svg></button>
+    </div>
+    <p data-en="Type one word at a time using Latin letters and numbers. Tap a spelling or press Space to use the highlighted choice.">اكتب كلمة بحروف لاتينية وأرقام. اضغط على أحد الاقتراحات أو استخدم المسافة لاعتماد الاقتراح المحدد.</p>
+    <div class="samples">
+      <bdi dir="ltr">7alak → <bdi lang="ar">حالك</bdi></bdi>
+      <bdi dir="ltr">3oloom → <bdi lang="ar">علوم</bdi></bdi>
+    </div>
+    <p data-en="Use ↑ and ↓ to choose. Press Esc or pick the Latin spelling to keep the original. Switch transliteration off to write in English.">تنقّل بين الاقتراحات بالسهمين ↑ و↓. استخدم Esc أو اختر الكلمة اللاتينية لإبقائها كما كتبتها. أوقف التحويل للكتابة بالإنجليزية.</p>
+    <div class="feedback">
+      <a href="https://github.com/ieasybooks/yoom.ly/issues/new?template=suggestion.yml" target="_blank" rel="noopener noreferrer" data-en="Report a poor suggestion">أبلغ عن اقتراح غير مناسب</a>
+      <p data-en="Reports are public and require a GitHub account. Enter your own example. Editor text is never added to the report automatically.">البلاغات علنية وتتطلب حسابًا على GitHub. اكتب مثالك بنفسك. لن نضيف أي نص من المحرر إلى البلاغ تلقائيًا.</p>
+    </div>
+  </dialog>
+
+  <dialog id="clear-dialog" aria-labelledby="clear-title">
+    <h2 id="clear-title" data-en="Clear all text?">هل تريد مسح النص بالكامل؟</h2>
+    <div class="confirm-buttons">
+      <button type="button" data-close data-en="Cancel" autofocus>إلغاء</button>
+      <button type="button" id="confirm-clear" class="danger" data-en="Clear all">مسح الكل</button>
+    </div>
+  </dialog>
+
+  <dialog id="menu" aria-labelledby="menu-title">
+    <div class="dialog-heading">
+      <h2 id="menu-title" data-en="Menu">القائمة</h2>
+      <button type="button" class="icon" data-close aria-label="إغلاق" data-label="Close"><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M5.28 4.22a.75.75 0 0 0-1.06 1.06L6.94 8l-2.72 2.72a.75.75 0 1 0 1.06 1.06L8 9.06l2.72 2.72a.75.75 0 1 0 1.06-1.06L9.06 8l2.72-2.72a.75.75 0 0 0-1.06-1.06L8 6.94 5.28 4.22Z"/></svg></button>
+    </div>
+    <a href="https://github.com/ieasybooks/yoom.ly#api" data-en="Developers">للمطورين</a>
+    <a href="https://github.com/ieasybooks/yoom.ly">GitHub</a>
+  </dialog>
+  <div id="announcer" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
   <div id="toast" role="status" aria-live="polite"></div>
 </body>
 </html>

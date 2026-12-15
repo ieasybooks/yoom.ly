@@ -9,7 +9,7 @@ description = "Offline Arabizi to Arabic transliteration with ranked spelling su
 requires-python = ">=3.10"
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE", "LICENSE-MIT", "NOTICE", "MODEL_CARD.md"]
+license-files = ["LICENSE", "LICENSE-MIT", "NOTICE", "MODEL_CARD.md", "LICENSE-FONTS"]
 authors = [{ name = "iEasyBooks" }]
 dependencies = ["numpy>=1.26", "waitress>=3.0.2,<4"]
 
