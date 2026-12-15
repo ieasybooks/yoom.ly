@@ -108,4 +108,6 @@ python scripts/check_editor.py
 
 See the [model card](MODEL_CARD.md) for how suggestions work and how to verify them. Patch versions preserve the documented Python and CLI contracts. Breaking changes in the 0.x series are documented in minor releases.
 
+The [maintainer guide](https://github.com/ieasybooks/yoom.ly/blob/main/RELEASING.md) covers publishing a Python release and deploying or rolling back the hosted editor and API.
+
 Yoom.ly’s own code is [Apache-2.0](LICENSE). See the [inherited MIT license](LICENSE-MIT), [font and icon licenses](LICENSE-FONTS) and [third-party notices](NOTICE) for attribution and resource terms.

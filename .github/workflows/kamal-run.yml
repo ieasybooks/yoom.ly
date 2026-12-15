@@ -1,0 +1,81 @@
+name: Kamal Run
+on:
+  workflow_dispatch:
+    inputs:
+      command:
+        description: Operation on the production service
+        required: true
+        type: choice
+        default: deploy
+        options: [deploy, redeploy, rollback]
+      revision:
+        description: Full 40-character commit SHA of a retained version (rollback only)
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kamal-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.repository == 'ieasybooks/yoom.ly' &&
+      github.ref == 'refs/heads/main' &&
+      github.actor == 'AliOsm' && github.triggering_actor == 'AliOsm'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    environment: production
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      - name: Check the requested operation
+        env:
+          OPERATION: ${{ inputs.command }}
+          REVISION: ${{ inputs.revision }}
+        run: |
+          case "$OPERATION" in
+            deploy|redeploy) test -z "$REVISION" ;;
+            rollback) [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] ;;
+            *) exit 1 ;;
+          esac
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+      - run: gem install kamal --version 2.12.0 --no-document
+      - uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_SERVICE_ACCOUNT }}
+          project_id: ${{ secrets.GCP_PROJECT }}
+      - uses: google-github-actions/setup-gcloud@v3
+      - uses: ieasybooks/vault@1bce5652d3d2461b0c6d590c3358d8c877fe61c8 # v1.1.0
+        with:
+          secrets: GCP_VM_1_SSH_KEY
+      - uses: webfactory/ssh-agent@v0.10.0
+        with:
+          ssh-private-key: ${{ env.GCP_VM_1_SSH_KEY }}
+      - name: Run Kamal and confirm the active revision
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GCP_VM: ${{ secrets.GCP_VM }}
+          GCP_PROJECT: ${{ secrets.GCP_PROJECT }}
+          GCP_ZONE: ${{ secrets.GCP_ZONE }}
+          OPERATION: ${{ inputs.command }}
+          YOOMLY_REVISION: ${{ inputs.revision || github.sha }}
+        run: |
+          : "${GCP_VM:?}" "${GCP_PROJECT:?}" "${GCP_ZONE:?}"
+          if [[ "$OPERATION" == rollback ]]; then
+            kamal rollback "$YOOMLY_REVISION" -d production
+          else
+            kamal "$OPERATION" -d production --version "$YOOMLY_REVISION"
+          fi
+          test "$(kamal app version -q -d production)" = "$YOOMLY_REVISION"
