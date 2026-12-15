@@ -237,4 +237,5 @@ def serve(host, port, hosted_db=None, trusted_proxy=None):
             stack.callback(counts.close)
         engine = stack.enter_context(Yoomly())
         app = Application(engine, counts)
-        run(app, host=host, port=port, max_request_body_size=MAX_BODY, **options)
+        # Waitress rejects bodies at or above this value.
+        run(app, host=host, port=port, max_request_body_size=MAX_BODY + 1, **options)

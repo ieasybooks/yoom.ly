@@ -41,6 +41,59 @@ yoomly suggest keef
 
 Each command accepts one argument. The first prints the best spelling. The second prints up to nine ranked choices, one per line. Output is UTF-8. A match exits with 0. A miss prints nothing and exits with 1. Errors use standard error and exit with 2 or higher.
 
+## Live editor
+
+Run `yoomly serve` and open [127.0.0.1:8000](http://127.0.0.1:8000). The local server includes the fonts and the same model as the Python package. It works offline, keeps suggestions in memory and writes no query counts. To use a different address or port, pass `--host` or `--port`.
+
+Type `mar7aba keef 7alak ` to get «مرحبا كيف حالك ». Press Space to accept a suggestion and continue typing, or Enter to accept it without a space. Use the arrows, click or tap to choose another spelling. Esc keeps the original word. Switch conversion off to write in English. The editor converts one word at a time and leaves pasted paragraphs alone.
+
+The interface opens in Arabic and follows the device’s appearance. You can switch to English or select a light or dark theme. These preferences stay in your browser. Help links to a [public suggestion form](https://github.com/ieasybooks/yoom.ly/issues/new?template=suggestion.yml) that requires a GitHub account. Enter your own example without personal information.
+
+## API
+
+Send one UTF-8 JSON object per request. Run this example against the local editor. The hosted endpoint will be `https://yoom.ly/v1/suggest`.
+
+```sh
+curl http://127.0.0.1:8000/v1/suggest \
+  -H 'Content-Type: application/json' \
+  -d '{"query":"keef","limit":1}'
+```
+
+```json
+{
+  "query": "keef",
+  "visible_count": 1,
+  "candidates": [
+    {"word": "كيف", "score": -0.36541762360339614, "source": "retrieved"}
+  ]
+}
+```
+
+`POST /v1/suggest` takes a required string `query` and an optional integer `limit` from 1 to 50 (default 9). The response echoes the submitted string. Show the first `visible_count` candidates and keep the remaining ranked choices for **Show more**. This uses the same five-point rule and relative scores as Python.
+
+| HTTP status | What it means |
+| --- | --- |
+| 200 | Success. A miss, including a multiword string, returns an empty `candidates` array and `visible_count` of zero. |
+| 400 | Invalid JSON, encoding, content type, field, query type or limit. Duplicate fields are invalid. |
+| 405 | Use POST for suggestions. The server accepts OPTIONS for CORS preflight. |
+| 413 | The server limits request bodies to 1 MiB. |
+| 429 | Hosted rate limit reached. Wait the number of seconds in `Retry-After`. |
+| 503 | Suggestions are temporarily unavailable. |
+
+Browser clients from any origin may send JSON without credentials. No API key is required. Hosted clients sharing an IP address share an allowance of 10 requests per second. A bucket saves up to three credits and refills one every 100 ms. Cache hits consume credits. Preflight requests are free.
+
+The editor retries a rate-limited finished word once after the indicated delay if it remains unchanged and eligible. After an outage, timeout or failed retry, the word stays as typed. New words can still convert.
+
+### Hosted query counts
+
+**The hosted service keeps exact queries indefinitely.** It stores each distinct string with its UTC date and daily count on the server for research. This includes unfinished prefixes, misses, third-party calls, cache hits, retries, rate-limited requests and rejected requests with a usable query string. Text may contain personal information. Use the offline library or local editor for private writing.
+
+The records contain no IP addresses, user identifiers, individual timestamps or request order. They do not show which suggestion someone chose. The application omits queries and addresses from its logs. A hosting proxy may keep separate access logs, including IP addresses. There is no endpoint for reading the counts.
+
+For self-hosting, start one server process. To enable both throttling and counting, pass `--hosted-db` with the path to an existing SQLite file on persistent storage. An empty file works for first use. The file and directory must be writable. A missing file prevents startup. Behind a reverse proxy, pass `--trusted-proxy` with the direct proxy’s IP only if it sets the rightmost `X-Forwarded-For` address from the actual client. Otherwise the service uses the connecting address. The process caches up to 1,024 responses by query and limit.
+
+Keep the database directory, including SQLite’s write-ahead log, across upgrades and rollbacks. Distinct queries can grow the database without bound. A failed write logs a generic error and may lose that count while suggestions continue. The hosted service has no off-server backup. Losing the disk can erase the records.
+
 ## Development
 
 ```sh
@@ -55,4 +108,4 @@ python scripts/check_editor.py
 
 See the [model card](MODEL_CARD.md) for how suggestions work and how to verify them. Patch versions preserve the documented Python and CLI contracts. Breaking changes in the 0.x series are documented in minor releases.
 
-Yoom.ly’s own code is [Apache-2.0](LICENSE). See the [inherited MIT license](LICENSE-MIT) and [third-party notices](NOTICE) for attribution and resource terms.
+Yoom.ly’s own code is [Apache-2.0](LICENSE). See the [inherited MIT license](LICENSE-MIT), [font and icon licenses](LICENSE-FONTS) and [third-party notices](NOTICE) for attribution and resource terms.
