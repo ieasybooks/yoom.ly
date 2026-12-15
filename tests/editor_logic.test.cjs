@@ -572,13 +572,13 @@ test("parseSuggestionResponse validates and freezes the wire payload", () => {
 });
 
 
-test("Retry-After uses seconds or an HTTP date and is capped by the timeout", () => {
+test("Retry-After keeps the server's deadline in seconds or as an HTTP date", () => {
   assert.equal(editor.retryDelay("2"), 2000);
   assert.equal(editor.retryDelay("0"), 0);
   assert.equal(editor.retryDelay("Sun, 06 Nov 1994 08:49:37 GMT"), 0);
   assert.equal(editor.retryDelay(null), 1000);
   assert.equal(editor.retryDelay("nonsense"), 1000);
-  assert.equal(editor.retryDelay("9999999"), editor.REQUEST_TIMEOUT_MS);
+  assert.equal(editor.retryDelay("12"), 12000);
 });
 
 
@@ -1574,7 +1574,51 @@ test("a long retry delay cannot outlive the request timeout", async () => {
 });
 
 
-test("preview requests do not retry a 429", async () => {
+test("a rate-limited preview waits for Space and reuses the original deadline", async () => {
+  for (const mobile of [false, true]) {
+    const h = typingHarness();
+    await typeText(h, "keef", { delay: 0 });
+    h.clock.tick(100);
+    await nextTurn();
+    h.requests[0].completion.resolve(limited());
+    await nextTurn();
+    assert.equal(h.popup.hidden, true);
+    assert.notEqual(h.elements.get("status").dataset.state, "error");
+    h.clock.tick(40);
+    await typeText(h, " 7alak ", { mobile, delay: 0 });
+    h.clock.tick(959);
+    await nextTurn();
+    assert.equal(h.requests.length, 1);
+    h.clock.tick(1);
+    await nextTurn();
+    await h.answer(1, "keef", "كيف");
+    await h.answer(2, "7alak", "حالك");
+    assert.equal(h.editorElement.value, "كيف حالك ");
+    assert.equal(h.requests.length, 3);
+  }
+});
+
+
+test("a long preview delay is never shortened to retry before the server allows", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef");
+  h.clock.tick(100);
+  await nextTurn();
+  h.requests[0].completion.resolve(limited(12));
+  await nextTurn();
+  h.clock.tick(5000);
+  await typeText(h, " ", { delay: 0 });
+  h.clock.tick(6999);
+  await nextTurn();
+  assert.equal(h.requests.length, 1);
+  h.clock.tick(1);
+  await nextTurn();
+  await h.answer(1, "keef", "كيف");
+  assert.equal(h.editorElement.value, "كيف ");
+});
+
+
+test("a preview 429 gets no automatic retry and at most one attempt after Space", async () => {
   const h = typingHarness();
   await typeText(h, "keef");
   h.clock.tick(100);
@@ -1584,8 +1628,49 @@ test("preview requests do not retry a 429", async () => {
   h.clock.tick(1100);
   await nextTurn();
   assert.equal(h.requests.length, 1);
-  assert.equal(h.elements.get("status").dataset.state, "error");
   assert.equal(h.editorElement.value, "keef");
+  await typeText(h, " ", { delay: 0 });
+  assert.equal(h.requests.length, 2);
+  h.requests[1].completion.resolve(limited());
+  await nextTurn();
+  h.clock.tick(1500);
+  await nextTurn();
+  assert.equal(h.requests.length, 2);
+  assert.equal(h.elements.get("toast").dataset.state, "error");
+  assert.equal(h.editorElement.value, "keef ");
+});
+
+
+test("correcting a rate-limited word immediately releases the next lookup", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef ");
+  h.requests[0].completion.resolve(limited(3));
+  await nextTurn();
+  const field = h.editorElement;
+  field.value = "kief ";
+  field.dispatch("input", { inputType: "insertReplacementText" });
+  await typeText(h, "7alak ", { delay: 0 });
+  await h.answer(1, "7alak", "حالك");
+  h.clock.tick(3000);
+  await nextTurn();
+  assert.equal(h.requests.length, 2);
+  assert.equal(field.value, "kief حالك ");
+});
+
+
+test("Escape after a rate-limited preview still preserves the Latin spelling", async () => {
+  const h = typingHarness();
+  await typeText(h, "keef");
+  h.clock.tick(100);
+  await nextTurn();
+  h.requests[0].completion.resolve(limited());
+  await nextTurn();
+  h.editorElement.dispatch("keydown", { key: "Escape" });
+  await typeText(h, " ");
+  h.clock.tick(2000);
+  await nextTurn();
+  assert.equal(h.requests.length, 1);
+  assert.equal(h.editorElement.value, "keef ");
 });
 
 

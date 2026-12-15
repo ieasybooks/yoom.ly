@@ -143,7 +143,11 @@ def check_recovery(page):
 
     page.route(ENDPOINT, respond)
     editor = page.locator("#editor")
-    editor.press_sequentially("keef biddi ")
+    editor.press_sequentially("keef")
+    # A preview can be rate-limited just before the user finishes the word.
+    expect(page.locator("#editor-wrap")).to_have_attribute("data-phase", "idle")
+    assert attempts.count("keef") == 1
+    editor.press_sequentially(" biddi ")
     expect(page.locator("#toast")).to_have_text("بقيت الكلمة كما كتبتها.")
     expect(editor).to_have_value("كيف biddi ")
     editor.press_sequentially("7alak ")

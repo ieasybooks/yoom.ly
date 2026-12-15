@@ -285,6 +285,7 @@ main {
 }
 #examples {
   position: absolute;
+  pointer-events: none;
   top: calc(var(--step) + 1rem);
   right: .15rem;
   display: flex;
@@ -309,6 +310,7 @@ main:has(#transliteration-toggle:not(:checked)) #examples { display: none; }
   font: 600 1.18rem var(--writing);
   color: var(--teal);
 }
+#examples button { pointer-events: auto; }
 #examples button:hover { background: var(--active); }
 #examples button > span { color: var(--subtle); }
 

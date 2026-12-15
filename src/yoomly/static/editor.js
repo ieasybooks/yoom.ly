@@ -156,9 +156,9 @@
   function retryDelay(value) {
     // Retry-After is either a whole number of seconds or an HTTP date.
     if (typeof value !== "string" || !value.trim()) return 1000;
-    if (/^\d+$/.test(value)) return Math.min(Number(value) * 1000, REQUEST_TIMEOUT_MS);
+    if (/^\d+$/.test(value)) return Number(value) * 1000;
     const date = Date.parse(value);
-    return Number.isFinite(date) ? Math.min(REQUEST_TIMEOUT_MS, Math.max(0, date - Date.now())) : 1000;
+    return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 1000;
   }
 
   function putBounded(cache, key, value, limit = CACHE_LIMIT) {
@@ -383,10 +383,10 @@
       }
     }
 
-    function invalidateMenu() {
+    function invalidateMenu(context = null) {
       cancelAnnouncement();
       state.allowLineBreak = false;
-      state.context = null;
+      state.context = context;
       state.candidates = Object.freeze([]);
       state.visibleCount = 0;
       state.expanded = false;
@@ -422,8 +422,8 @@
       popup.hidden = true;
     }
 
-    function clearMenu() {
-      invalidateMenu();
+    function clearMenu(context = null) {
+      invalidateMenu(context);
       hidePopup();
     }
 
@@ -695,6 +695,7 @@
     }
 
     function cancelFinished() {
+      finished[0]?.cancelRetry?.();
       finished.length = 0;
       finishedText = "";
     }
@@ -713,7 +714,7 @@
         const stalled = age >= REQUEST_TIMEOUT_MS && now - lastProgress >= REQUEST_TIMEOUT_MS
           && !cache.has(finished[0].normalized);
         if (!stalled && age < MAX_WORD_AGE_MS) break;
-        finished.shift();
+        finished.shift().cancelRetry?.();
         reportMissedWord();
       }
       // An edit or caret move back into a word cancels it and every later
@@ -724,7 +725,7 @@
           editor.selectionStart >= boundary
           && editor.value.startsWith(finishedText.slice(0, boundary))
         ) return;
-        finished.pop();
+        finished.pop().cancelRetry?.();
       }
       finishedText = "";
     }
@@ -863,9 +864,33 @@
       try {
         let result = cache.get(context.normalized);
         if (!result) {
-          let response = await lookup(context, signal);
-          if (response.status === 429 && finished[0] === context && !signal.aborted) {
-            await waitForRetry(signal, retryDelay(response.headers.get("Retry-After")));
+          let response;
+          if (context.retryAt === undefined) {
+            response = await lookup(context, signal);
+            if (response.status === 429 && !signal.aborted) {
+              context.retryAt = win.performance.now() + retryDelay(response.headers.get("Retry-After"));
+              if (finished[0] !== context) {
+                // Do not retry a preview. Keep its deadline in case Space
+                // finishes this exact spelling before the next edit.
+                if (tokenMatchesContext(context)) {
+                  clearMenu(context);
+                  setPhase(PHASES.IDLE);
+                  setStatus(message("جاهز", "Ready"));
+                }
+                return;
+              }
+            }
+          }
+          if (context.retryAt !== undefined) {
+            const delay = context.retryAt - win.performance.now();
+            // A preview can precede Space by several seconds. Keep the real
+            // deadline and never shorten a longer delay into an early retry.
+            if (delay >= REQUEST_TIMEOUT_MS) throw new Error("retry exceeds the timeout");
+            if (delay > 0) {
+              context.cancelRetry = abort;
+              await waitForRetry(signal, delay);
+              delete context.cancelRetry;
+            }
             if (timedOut) throw new Error("retry delay exceeded the timeout");
             pruneFinished();
             if (signal.aborted || finished[0] !== context || !toggle.checked
@@ -900,7 +925,9 @@
           // An older failure must not disturb the menu for the next word.
           reportMissedWord();
         } else if (tokenMatchesContext(context)) {
-          clearMenu();
+          // An unsuccessful preview has no selectable rows. Space can
+          // still request the finished word if the connection recovers.
+          clearMenu(context);
           setPhase(PHASES.ERROR);
           setStatus(problem, "error");
           announce(problem);
