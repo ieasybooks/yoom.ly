@@ -55,10 +55,29 @@ def test_reference_selection():
     ] == keys[:1024]
 
 
-def test_ranked_output_parity():
+PREFIXES = HERE / "prefixes.jsonl"
+
+
+def test_prefix_selection():
+    assert (
+        hashlib.sha256(PREFIXES.read_bytes()).hexdigest()
+        == "941e853aaf175416b7da4d5a283fffaee724b4e58cd871523b8a763f9c160310"
+    )
+    database = RESOURCES / "exact-memory-v1" / "exact-memory.sqlite3"
+    with closing(sqlite3.connect(database.as_uri() + "?mode=ro", uri=True)) as store:
+        keys = {q for (q,) in store.execute("SELECT query FROM queries")}
+    missing = {q[:i] for q in keys for i in range(1, len(q))} - keys
+    prefixes = sorted(missing, key=lambda q: hashlib.sha256(q.encode()).digest())
+    assert [
+        json.loads(line)[0] for line in PREFIXES.read_text(encoding="utf8").splitlines()
+    ] == prefixes[:256]
+
+
+@pytest.mark.parametrize("fixture", [REFERENCE, PREFIXES])
+def test_ranked_output_parity(fixture):
     tolerance = 0.0 if os.environ.get("YOOMLY_EXACT_SCORES") == "1" else 1e-13
     with Yoomly() as engine:
-        for line in REFERENCE.read_text(encoding="utf8").splitlines():
+        for line in fixture.read_text(encoding="utf8").splitlines():
             token, visible, rows = json.loads(line)
             for limit in (1, 9, 50):
                 result = engine.suggest(token, limit=limit)

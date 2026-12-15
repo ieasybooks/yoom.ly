@@ -27,3 +27,9 @@ with NumPy 1.26 and Python 3.14 with NumPy 2.5.5 differed by at most
 of 10⁻¹³ only for scores and always requires exact order, source and
 visibility. Set `YOOMLY_EXACT_SCORES=1` on the reference runtime to disable
 this allowance.
+
+A second fixture covers partial words the editor sends during typing.
+Take all nonempty proper prefixes of the stored keys, remove keys already
+in the database, sort the unique remainder by the same SHA-256 rule and
+keep the first 256. Their scores and ranks come from the same reference
+engine, with no exact-query hits.

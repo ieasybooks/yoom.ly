@@ -5,3 +5,4 @@ tests/reference.jsonl -text
 *.woff2 binary
 src/yoomly/resources/** linguist-generated=true
 tests/reference.jsonl linguist-generated=true
+tests/prefixes.jsonl -text linguist-generated=true
