@@ -25,7 +25,7 @@ done
 test -z "$(docker ps -aq --filter label=service=yoomly-rehearsal)"
 test -z "$(docker image ls -q --filter label=service=yoomly-rehearsal)"
 
-TEST_TARGET=$(mktemp -d "${RUNNER_TEMP:-$HOME}/yoomly.XXXXXX")
+TEST_TARGET=$(mktemp -d "$HOME/yoomly.XXXXXX")
 TEST_SSH_USER=$(id -un)
 TEST_DATA=$TEST_TARGET/data
 TEST_REGISTRY_PASSWORD=$(openssl rand -hex 16)
@@ -70,7 +70,8 @@ chmod 777 "$TEST_DATA" "$TEST_TARGET/empty"
 touch "$TEST_DATA/counts.sqlite3"
 chmod 666 "$TEST_DATA/counts.sqlite3"
 docker run -d --name yoomly-registry -p 127.0.0.1:5297:5000 registry:3
-curl --silent --show-error --fail --retry 5 --retry-connrefused http://127.0.0.1:5297/v2/
+# Docker can accept and reset a connection before the registry starts serving.
+curl -fsS --retry 10 --retry-all-errors --retry-delay 1 --max-time 3 http://127.0.0.1:5297/v2/
 version=$(python3 -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
 deploy() {
   YOOMLY_REVISION="$1" kamal deploy -d rehearsal --version "$1"
