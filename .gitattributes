@@ -1,0 +1,7 @@
+* text=auto eol=lf
+src/yoomly/resources/** -text
+tests/reference.jsonl -text
+*.sqlite3 binary
+*.woff2 binary
+src/yoomly/resources/** linguist-generated=true
+tests/reference.jsonl linguist-generated=true
