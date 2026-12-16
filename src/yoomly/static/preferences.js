@@ -22,6 +22,8 @@
   function applyTheme() {
     root.dataset.appearance = theme;
     root.dataset.scheme = theme === "system" ? (systemDark.matches ? "dark" : "light") : theme;
+    document.querySelector('meta[name="theme-color"]').content =
+      root.dataset.scheme === "dark" ? "#191916" : "#f8f5ee";
     for (const button of document.querySelectorAll("[data-theme]")) {
       button.setAttribute("aria-pressed", String(button.dataset.theme === theme));
     }
@@ -32,6 +34,13 @@
   const language = load("language", ["ar", "en"]);
   root.lang = language;
   root.dir = language === "ar" ? "rtl" : "ltr";
+
+  if ("serviceWorker" in navigator && window.isSecureContext) {
+    window.addEventListener("load", () => {
+      // The online editor still works if private browsing or storage limits prevent installation.
+      navigator.serviceWorker.register("/sw.js").catch(() => {});
+    });
+  }
 
   document.addEventListener("DOMContentLoaded", () => {
     const editor = document.getElementById("editor");
@@ -80,6 +89,7 @@
       root.lang = lang;
       root.dir = english ? "ltr" : "rtl";
       languageButton.lang = english ? "ar" : "en";
+      document.querySelector('meta[name="apple-mobile-web-app-title"]').content = english ? "Yoom.ly" : "يُملي";
       editor.placeholder = english ? "Start typing in Latin letters…\u200e" : "ابدأ الكتابة بحروف لاتينية…";
       for (const translate of translations) translate(english);
       updateTitle();

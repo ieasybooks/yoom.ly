@@ -85,6 +85,8 @@ body {
   flex-direction: column;
   min-height: 100vh;
   min-height: 100svh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right)
+    env(safe-area-inset-bottom) env(safe-area-inset-left);
   background: var(--paper);
   color: var(--ink);
   font: 1rem/1.65 var(--ui);
@@ -438,6 +440,7 @@ dialog::backdrop { background: rgb(20 20 14 / 35%); }
 h2 { font-size: 1.25rem; }
 .samples { margin-block: 1rem; gap: .6rem; }
 .samples > bdi { border-radius: 6px; }
+.install-tip { margin-block-start: 1rem; }
 .feedback {
   border-top: 1px solid var(--rule);
   padding-block-start: 1rem;

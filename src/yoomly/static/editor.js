@@ -284,7 +284,7 @@
       unsyncedToken: null,
       compositionChoice: null,
       lastSelection: "0:0",
-      statusVersion: 0,
+      offline: false,
     };
     const requestQueue = createLatestRequestQueue(requestSuggestions, {
       createAbortController: () => new win.AbortController(),
@@ -310,10 +310,13 @@
       wrap.dataset.phase = phase;
     }
 
-    function setStatus(message, kind = "ready") {
-      state.statusVersion += 1;
-      status.textContent = message;
-      status.title = message;
+    function setStatus(text, kind = "ready") {
+      if (state.offline && toggle.checked) {
+        text = message("دون اتصال · الاقتراحات متوقفة", "Offline · suggestions paused");
+        kind = "error";
+      }
+      status.textContent = text;
+      status.title = text;
       status.dataset.state = kind;
     }
 
@@ -701,6 +704,7 @@
     }
 
     function reportMissedWord() {
+      if (state.offline) return;
       showToast(message("بقيت الكلمة كما كتبتها.", "Word kept as typed."), "error");
     }
 
@@ -750,7 +754,7 @@
     function finishOnSpace(separator, context, composedWord = null) {
       const boundary = editor.selectionStart - 1;
       if (
-        !toggle.checked || doc.activeElement !== editor
+        pauseLookups() || !toggle.checked || doc.activeElement !== editor
         || ![" ", "\u00a0"].includes(separator)
         || editor.selectionStart !== editor.selectionEnd
         || editor.value[boundary] !== separator
@@ -901,6 +905,7 @@
           result = parseSuggestionResponse(await response.json(), context.normalized);
           if (timedOut) throw new Error("request timed out");
           if (signal.aborted) return;
+          setOffline(false);
           putBounded(cache, context.normalized, result);
         }
         pruneFinished();
@@ -985,7 +990,7 @@
         setStatus(message("جارٍ الإدخال…", "Typing…"));
         return;
       }
-      if (doc.activeElement !== editor) {
+      if (pauseLookups() || doc.activeElement !== editor) {
         hidePopup();
         setPhase(PHASES.IDLE);
         setStatus(message("جاهز", "Ready"));
@@ -1260,16 +1265,31 @@
       }
     }
 
+    // A local server can still work without internet. If only the health
+    // check failed, let the next word try the server again.
+    function pauseLookups() {
+      return state.offline && win.navigator.onLine === false;
+    }
+
+    function setOffline(offline) {
+      if (offline === state.offline) return;
+      state.offline = offline;
+      if (pauseLookups()) {
+        cancelFinished();
+        closeSuggestions(toggle.checked ? PHASES.IDLE : PHASES.DISABLED);
+      } else {
+        setStatus(message("جاهز", "Ready"));
+      }
+    }
+
+    let probe = 0;
     async function checkServer() {
-      const statusVersion = state.statusVersion;
+      const current = ++probe;
       try {
-        const response = await fetchSuggestions("/health");
-        if (!response.ok) throw new Error(`health request failed: ${response.status}`);
-        if (state.statusVersion === statusVersion) setStatus(message("جاهز", "Ready"));
+        const response = await fetchSuggestions("/health", { cache: "no-store" });
+        if (current === probe) setOffline(!response.ok);
       } catch (_error) {
-        if (state.statusVersion === statusVersion) {
-          setStatus(message("الخادم غير متصل", "Server offline"), "error");
-        }
+        if (current === probe) setOffline(true);
       }
     }
 
@@ -1432,6 +1452,8 @@
       else setStatus(message("جاهز", "Ready"));
       if (hasResolvedMenu()) renderMenu(true);
     });
+    win.addEventListener("offline", checkServer);
+    win.addEventListener("online", checkServer);
     win.addEventListener("resize", reflowPopup);
     if (win.visualViewport) {
       win.visualViewport.addEventListener("resize", reflowPopup);
@@ -1445,6 +1467,7 @@
 
     state.lastSelection = selectionSignature();
     setPhase(toggle.checked ? PHASES.IDLE : PHASES.DISABLED);
+    setStatus(message("جاهز", "Ready"));
     checkServer();
 
     return Object.freeze({

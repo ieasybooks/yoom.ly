@@ -11,7 +11,7 @@ Write Arabic with Latin letters and numbers. Yoom.ly suggests Arabic spellings f
 
 ## Python
 
-Install with `pip install yoomly` after the first PyPI release. To use the current checkout, run `python -m pip install .` with Python 3.10 or newer. The dictionary, model and rules ship in the package.
+Install with `pip install yoomly`. To use the current checkout, run `python -m pip install .` with Python 3.10 or newer. The dictionary, model and rules ship in the package.
 
 ```python
 from yoomly import Yoomly
@@ -43,7 +43,11 @@ Each command accepts one argument. The first prints the best spelling. The secon
 
 ## Live editor
 
-Run `yoomly serve` and open [127.0.0.1:8000](http://127.0.0.1:8000). The local server includes the fonts and the same model as the Python package. It works offline, keeps suggestions in memory and writes no query counts. To use a different address or port, pass `--host` or `--port`.
+Open [Yoom.ly](https://yoom.ly/) in a browser. To install the app, choose **Install app** in a supported browser’s menu. On iPhone or iPad, open Safari and choose **Share → Add to Home Screen**.
+
+After the first online visit, the editor and API reference can reopen offline. You can write and copy text while disconnected. New suggestions need the server. The service worker caches only the interface files. It does not save drafts, queries or suggestions. Copy your work before closing the editor.
+
+For offline suggestions, run `yoomly serve` and open [127.0.0.1:8000](http://127.0.0.1:8000). The local server includes the fonts and the same model as the Python package. It works offline, keeps suggestions in memory and writes no query counts. To use a different address or port, pass `--host` or `--port`.
 
 Type `mar7aba keef 7alak ` to get «مرحبا كيف حالك ». Press Space to accept a suggestion and continue typing, or Enter to accept it without a space. Use the arrows, click or tap to choose another spelling. Esc keeps the original word. Switch conversion off to write in English. The editor converts one word at a time and leaves pasted paragraphs alone.
 
@@ -51,9 +55,9 @@ The interface opens in Arabic and follows the device’s appearance. You can swi
 
 ## API
 
-Open the [API reference](http://127.0.0.1:8000/#api) in the local editor for Arabic and English documentation and a copyable request that uses your server’s address.
+Open the [API reference](https://yoom.ly/#api) or visit [your local editor](http://127.0.0.1:8000/#api) for Arabic and English documentation and a copyable request that uses your server’s address.
 
-Send one UTF-8 JSON object per request. Run this example against the local editor. The hosted endpoint will be `https://yoom.ly/v1/suggest`.
+Send one UTF-8 JSON object per request. Run this example against the local editor. The hosted endpoint is `https://yoom.ly/v1/suggest`.
 
 ```sh
 curl http://127.0.0.1:8000/v1/suggest \
@@ -109,6 +113,8 @@ node --test tests/editor_logic.test.cjs
 python -m playwright install chromium firefox webkit
 python scripts/check_editor.py
 ```
+
+After installing the browser dependencies above, run `python scripts/render_artwork.py` to regenerate the social card and app icons from the bundled fonts and mark.
 
 See the [model card](MODEL_CARD.md) for how suggestions work and how to verify them. Patch versions preserve the documented Python and CLI contracts. Breaking changes in the 0.x series are documented in minor releases.
 
