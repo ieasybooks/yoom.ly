@@ -16,7 +16,9 @@ Review the changelog, version and checks on the latest release PR commit, includ
 
 If someone else merges the release PR, publication stops. An untagged merged PR with the `autorelease: pending` label also prevents the next release PR. First confirm that no tag or package was created. Revert the unintended release changes through review, remove the pending label from the mistaken merge and rerun Release Please on the corrected main commit. Review the new bot PR before merging.
 
-If publication fails after tagging, fix the external setup and have AliOsm rerun the failed jobs on the original workflow run. Check the files already on PyPI before retrying. Released files are immutable. Never move a released tag.
+If publication fails after tagging, check the files already on PyPI before retrying. Released files are immutable. Never move a released tag. If both files are present, verify their checksums and stop. If only one file is present, investigate the partial upload before doing anything else.
+
+When neither file reached PyPI, fix any external setup and have AliOsm rerun the failed build or publish job on the original run. If the release job itself failed after creating the GitHub release, or the workflow needed a fix, use **Actions → Release please → Run workflow** on `main` as AliOsm. Enter the existing tag, for example `v0.1.0`. This skips Release Please, verifies the published bot release and the original merge by AliOsm, and checks that the tag still points to that commit. The same build, offline tests and Trusted Publishing steps run against the tagged source. This operation does not deploy the website.
 
 ## Configure production once
 
