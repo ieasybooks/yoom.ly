@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0](https://github.com/ieasybooks/yoom.ly/compare/v0.1.0...v0.2.0) (2026-12-16)
+
+
+### Features
+
+* add social previews and make the web editor installable ([#8](https://github.com/ieasybooks/yoom.ly/issues/8)) ([6c99af1](https://github.com/ieasybooks/yoom.ly/commit/6c99af1ce4db13e554ae27c5ce4fe1650b9e6427))
+* align the editor footer with arabi.tools ([#10](https://github.com/ieasybooks/yoom.ly/issues/10)) ([13aa5a4](https://github.com/ieasybooks/yoom.ly/commit/13aa5a4ee72fd6727201fc08be5e4a898ca31ab2))
+
 ## 0.1.0 (2026-12-15)
 
 
