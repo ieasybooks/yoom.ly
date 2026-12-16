@@ -2,6 +2,12 @@ name: Release please
 on:
   push:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing GitHub release to recover on PyPI (e.g. v0.1.0)
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -12,30 +18,49 @@ concurrency:
 
 jobs:
   release:
-    if: github.repository == 'ieasybooks/yoom.ly'
+    if: >-
+      github.repository == 'ieasybooks/yoom.ly' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' ||
+        (github.actor == 'AliOsm' && github.triggering_actor == 'AliOsm'))
     runs-on: ubuntu-24.04
     permissions:
       contents: write
       pull-requests: write
       actions: write
     outputs:
-      tag: ${{ steps.please.outputs.tag_name }}
-      created: ${{ steps.please.outputs.release_created }}
-      authorized: ${{ steps.merge.outputs.result }}
+      tag: ${{ steps.please.outputs.tag_name || inputs.tag }}
+      sha: ${{ steps.merge.outputs.result }}
     steps:
       - name: Verify the release PR and who merged it
         id: merge
         uses: actions/github-script@v8
         with:
+          result-encoding: string
           script: |
+            let sha = context.sha;
+            const recovery = context.eventName === "workflow_dispatch";
+            if (recovery) {
+              const tag = context.payload.inputs.tag;
+              if (!/^v[0-9]+\.[0-9]+\.[0-9]+$/.test(tag)) throw new Error("Invalid tag");
+              const { data: release } = await github.rest.repos.getReleaseByTag({
+                ...context.repo, tag,
+              });
+              if (release.draft || release.prerelease || release.author?.login !== "github-actions[bot]" ||
+                  !/^[0-9a-f]{40}$/.test(release.target_commitish)) {
+                throw new Error("Expected a published Release Please release with a commit SHA");
+              }
+              sha = release.target_commitish;
+            }
             const { data } = await github.rest.repos.listPullRequestsAssociatedWithCommit({
-              ...context.repo, commit_sha: context.sha,
+              ...context.repo, commit_sha: sha,
             });
-            const pr = data.find(p => p.merge_commit_sha === context.sha &&
+            const pr = data.find(p => p.merge_commit_sha === sha &&
               p.base.ref === "main" && p.head.ref === "release-please--branches--main" &&
               p.head.repo?.full_name === process.env.GITHUB_REPOSITORY &&
               p.user.login === "github-actions[bot]");
-            if (!pr) return false;
+            if (!pr && !recovery) return "";
+            if (!pr) throw new Error("Release commit has no matching release PR");
             const { data: merged } = await github.rest.pulls.get({
               ...context.repo, pull_number: pr.number,
             });
@@ -43,33 +68,32 @@ jobs:
                 context.actor !== "AliOsm" || process.env.GITHUB_TRIGGERING_ACTOR !== "AliOsm") {
               throw new Error("Only AliOsm can merge and publish a release PR");
             }
-            return true;
+            return sha;
       - uses: googleapis/release-please-action@v5
         id: please
+        if: github.event_name == 'push'
         with:
-          skip-github-release: ${{ steps.merge.outputs.result != 'true' }}
+          skip-github-release: ${{ steps.merge.outputs.result == '' }}
       # PR events created by GITHUB_TOKEN can suppress automatic CI.
       - name: Request the full CI suite on the release branch
         if: steps.please.outputs.prs_created == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          BRANCH: ${{ fromJSON(steps.please.outputs.pr).headBranchName }}
-        run: |
-          test "$BRANCH" = release-please--branches--main
-          gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH"
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref release-please--branches--main
 
   build:
     needs: release
-    if: needs.release.outputs.authorized == 'true' && needs.release.outputs.created == 'true'
+    if: needs.release.outputs.sha != '' && needs.release.outputs.tag != ''
     runs-on: ubuntu-24.04
     env:
       TAG: ${{ needs.release.outputs.tag }}
+      RELEASE_SHA: ${{ needs.release.outputs.sha }}
     steps:
       - uses: actions/checkout@v6
         with:
           ref: refs/tags/${{ needs.release.outputs.tag }}
           persist-credentials: false
-      - run: test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - run: test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
