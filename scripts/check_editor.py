@@ -13,6 +13,7 @@ from yoomly.serve import Application
 WORDS = "mar7aba keef 7alak biddi ms2ool nroo7 walkitab inshallah baddi bitroo7 "
 EXPECTED = "مرحبا كيف حالك بدي مسؤول نروح والكتاب إن شاء الله بدي بتروح "
 ENDPOINT = "**/v1/suggest"
+SOURCE = "https://github.com/ieasybooks/yoom.ly"
 
 
 def fits(page):
@@ -22,10 +23,33 @@ def fits(page):
     )
 
 
+def check_footer(page, english=False):
+    footer = page.locator("footer")
+    expect(footer).to_be_visible()
+    expect(footer.locator("svg")).to_have_attribute("aria-hidden", "true")
+    expect(footer.locator("span")).to_have_text(
+        "A project by" if english else "من مشاريع"
+    )
+    credit = footer.locator("a")
+    expect(credit).to_have_text("iEasyBooks" if english else "الكتب الميسّرة")
+    expect(credit).to_have_attribute("href", "https://ieasybooks.com/")
+    expect(credit).to_have_attribute("target", "_blank")
+    assert footer.evaluate("""footer => {
+        const icon = footer.querySelector("svg").getBoundingClientRect();
+        const link = footer.querySelector("a").getBoundingClientRect();
+        const rtl = document.documentElement.dir === "rtl";
+        const start = rtl ? link.left : icon.left;
+        const end = rtl ? icon.right : link.right;
+        return start < end && Math.abs((start + end) / 2 - innerWidth / 2) < 1
+            && footer.getBoundingClientRect().bottom <= innerHeight + 1;
+    }""")
+
+
 def check_settings(page, press):
     root = page.locator("html")
     expect(page.locator("h1")).to_have_text("يُملي")
     expect(root).to_have_attribute("lang", "ar")
+    check_footer(page)
     expect(root).to_have_attribute("data-scheme", "light")
     theme = page.locator('meta[name="theme-color"]')
     expect(theme).to_have_attribute("content", "#f8f5ee")
@@ -37,6 +61,7 @@ def check_settings(page, press):
     press("#language")
     page.reload()
     expect(root).to_have_attribute("lang", "en")
+    check_footer(page, english=True)
     expect(theme).to_have_attribute("content", "#f8f5ee")
     expect(root).to_have_attribute("data-scheme", "light")
     expect(page.locator("h1")).to_have_text("Yoom.ly")
@@ -49,9 +74,15 @@ def check_settings(page, press):
         for width in (320, 375, 390):
             page.set_viewport_size({"width": width, "height": 540})
             fits(page)
+            check_footer(page, english=True)
             assert page.locator(".toolbar").evaluate(
                 "bar => bar.scrollWidth <= bar.clientWidth"
             )
+    else:
+        page.set_viewport_size({"width": 701, "height": 600})
+        fits(page)
+        check_footer(page, english=True)
+        page.set_viewport_size({"width": 1280, "height": 800})
     press(".help-button")
     expect(page.locator(".feedback")).to_contain_text("public")
     expect(page.locator(".feedback a")).to_have_attribute(
@@ -64,8 +95,15 @@ def check_settings(page, press):
 def check_typing(page, press):
     editor = page.locator("#editor")
     first = page.locator("#suggestion-candidate-0")
+    before = editor.bounding_box()
     press('[data-example="keef"]')
     expect(first).to_have_text("كيف")
+    if page.viewport_size["width"] == 390:
+        expect(page.locator("footer")).to_be_hidden()
+        active = editor.bounding_box()
+        assert active["y"] == before["y"] and active["height"] > before["height"]
+    else:
+        check_footer(page, english=True)
     expect(page.locator("#announcer")).to_have_text("كيف, 9 suggestions")
     editor.press("ArrowDown")
     expect(page.locator("#announcer")).to_have_text("قيف")
@@ -197,11 +235,19 @@ def check_api_reference(page, press, url, touch):
     editor.press("Enter")
     expect(editor).to_have_value("كيف")
     editor.evaluate("el => el.setSelectionRange(1, 2)")
+    header_api = page.locator('.masthead a[href="#api"]')
     if touch:
+        expect(header_api).to_be_hidden()
         press('[data-open="menu"]')
+        expect(page.locator(f'#menu a[href="{SOURCE}"]')).to_be_visible()
         press('#menu a[href="#api"]')
     else:
-        press('footer a[href="#api"]')
+        press(header_api)
+    expect(header_api).to_be_hidden()
+    source = page.locator(".api-links a", has_text="GitHub")
+    expect(source).to_have_attribute("href", SOURCE)
+    expect(source).to_have_attribute("target", "_blank")
+    expect(source).to_be_visible()
     expect(page).to_have_url(url + "#api")
     expect(page.locator("#menu")).to_be_hidden()
     expect(editor).to_be_hidden()
@@ -234,6 +280,9 @@ def check_api_reference(page, press, url, touch):
 
     page.go_back()
     expect(editor).to_be_focused()
+    if not touch:
+        expect(header_api).to_have_text("API reference")
+        expect(header_api).to_be_visible()
     expect(editor).to_have_value("كيف")
     assert editor.evaluate("el => [el.selectionStart, el.selectionEnd]") == [1, 2]
     page.go_forward()

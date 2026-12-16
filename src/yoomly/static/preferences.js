@@ -70,7 +70,7 @@
       api.hidden = !reference;
       document.getElementById("writing").hidden = reference;
       document.querySelector(".identity a").href = reference ? "#" : "/";
-      for (const link of document.querySelectorAll("footer nav a, #menu a")) {
+      for (const link of document.querySelectorAll(".api-link, #menu a")) {
         if (link.getAttribute("href") === "#api") link.hidden = reference;
         if (link.getAttribute("href") === "#") link.hidden = !reference;
       }

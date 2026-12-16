@@ -132,20 +132,19 @@ button.danger { background: var(--error); color: var(--paper); }
   white-space: nowrap;
 }
 
-.masthead, footer, .toolbar, .guide, .dialog-heading {
+.masthead, .toolbar, .guide, .dialog-heading, .api-links {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
 }
-.masthead, footer {
+.masthead {
   width: min(100%, 86rem);
   margin-inline: auto;
-  padding-inline: var(--gutter);
+  padding: clamp(1rem, 4vh, 2.5rem) var(--gutter);
   color: var(--subtle);
 }
-.masthead { padding-block: clamp(1rem, 4vh, 2.5rem); }
-.identity, .identity a, .settings, .tools, footer nav, .samples, .confirm-buttons {
+.identity, .identity a, .settings, .tools, .samples, .confirm-buttons {
   display: flex;
   align-items: center;
 }
@@ -165,10 +164,17 @@ button.danger { background: var(--error); color: var(--paper); }
   padding-inline-start: 1.25rem;
 }
 .settings, .tools { gap: .45rem; }
-.settings, .toolbar, footer, .guide, .identity p, .theme-options {
+.settings, .toolbar, .guide, .identity p, .theme-options {
   font-size: .925rem;
 }
-:root[lang="en"] :is(.settings, .toolbar, .guide, .identity p, footer) { font-size: .875rem; }
+:root[lang="en"] :is(.settings, .toolbar, .guide, .identity p) { font-size: .875rem; }
+.api-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding-inline: .7rem;
+  white-space: nowrap;
+}
 #language:lang(ar) { font-size: 1rem; }
 #appearance { position: relative; z-index: 12; }
 summary { list-style: none; gap: .2rem; padding-inline: .55rem; }
@@ -380,11 +386,9 @@ main:has(#transliteration-toggle:not(:checked)) #examples { display: none; }
 #show-more { font: 500 .9rem var(--ui); color: var(--teal); }
 :root[lang=en] #show-more { direction: ltr; }
 
-.guide, footer {
+.guide {
   color: var(--subtle);
   min-height: 2rem;
-}
-.guide {
   border-block-start: 1px solid var(--rule);
   padding-block-start: 1rem;
   font-variant-numeric: tabular-nums;
@@ -412,8 +416,25 @@ kbd {
 }
 #status:not([data-state=error]) { visibility: hidden; }
 #status[data-state=error] { color: var(--error); }
-footer { padding-block: 1.3rem 1.75rem; }
-footer nav, .confirm-buttons { gap: 1.5rem; }
+footer {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .375rem;
+  min-height: 4.5rem;
+  border-block-start: 1px solid var(--rule);
+  color: var(--subtle);
+  font-size: .875rem;
+}
+footer svg { color: var(--teal); }
+footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink);
+  font-weight: 500;
+}
+.confirm-buttons { gap: 1.5rem; }
 #toast {
   position: fixed;
   bottom: max(1rem, env(safe-area-inset-bottom));
@@ -457,7 +478,7 @@ dialog a { color: var(--teal); font-weight: 600; text-decoration: underline; tex
   scroll-margin-block-start: 10rem;
   font-variant-numeric: tabular-nums;
 }
-.api-back {
+.api-links a {
   display: inline-flex;
   align-items: center;
   gap: .55rem;
@@ -467,7 +488,7 @@ dialog a { color: var(--teal); font-weight: 600; text-decoration: underline; tex
 }
 .api-back::before { content: "→"; }
 :root[dir="ltr"] .api-back::before { content: "←"; }
-.api-back:hover { text-decoration: underline; text-underline-offset: .25em; }
+:is(.api-links, footer) a:hover, .api-link:hover { text-decoration: underline; text-underline-offset: .25em; }
 #api-title { font-size: clamp(1.65rem, 4vw, 2.25rem); outline: none; }
 :root[lang="en"] #api-title { letter-spacing: -.04em; }
 .api-heading { padding-block-end: 1.8rem; }
@@ -540,7 +561,7 @@ dialog a { color: var(--teal); font-weight: 600; text-decoration: underline; tex
     gap: clamp(2rem, 5vw, 5rem);
     padding-block: 2.25rem;
   }
-  #api figcaption, .api-back { font-size: .9rem; }
+  #api figcaption, .api-links { font-size: .9rem; }
   #api pre { padding: 1.25rem; }
 }
 
@@ -563,8 +584,18 @@ dialog a { color: var(--teal); font-weight: 600; text-decoration: underline; tex
   .conversion input { width: 2.75rem; height: 1.6rem; }
 }
 
+@media (max-height: 650px) {
+  main { margin-block: 1rem; }
+  #editor-wrap { min-height: 10rem; }
+}
+@media (max-width: 760px), (max-height: 520px) {
+  .identity p { display: none; }
+}
 @media (max-width: 700px), (max-height: 520px) {
-  .desktop, .identity p { display: none !important; }
+  .desktop { display: none !important; }
+  footer { min-height: 3.75rem; font-size: .8125rem; }
+  /* Give the writing area the full available height while typing. */
+  #writing:has(#editor:focus) ~ footer { display: none; }
   .mobile { display: inline-flex !important; }
   .masthead { padding-block: .65rem; }
   .identity h1 { font-size: 2rem; }
@@ -603,7 +634,7 @@ dialog a { color: var(--teal); font-weight: 600; text-decoration: underline; tex
   .toolbar button, .settings button, #appearance summary { min-width: 48px; }
   .help-button { padding-inline: 0; }
 }
-@media (max-height: 350px) {
+@media (max-height: 400px) {
   .masthead { padding-block: 0; }
   main { margin-block: 0; }
   .toolbar { padding: 0; }
