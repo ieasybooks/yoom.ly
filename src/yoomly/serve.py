@@ -1,5 +1,6 @@
 """The local editor and the hosted HTTP suggestion endpoint."""
 
+import hashlib
 import json
 import logging
 import socket
@@ -30,9 +31,12 @@ CONTENT_TYPES = {
     ".js": "text/javascript; charset=utf-8",
     ".woff2": "font/woff2",
     ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".webmanifest": "application/manifest+json",
 }
 CSP = (
     "default-src 'none'; script-src 'self'; style-src 'self'; "
+    "manifest-src 'self'; worker-src 'self'; "
     "connect-src 'self'; font-src 'self'; img-src 'self'; "
     "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
 )
@@ -42,6 +46,34 @@ def _json(body):
     return json.dumps(
         body, ensure_ascii=False, separators=(",", ":"), allow_nan=False
     ).encode()
+
+
+def _load_assets():
+    routes = {
+        "index.html": "/",
+        "manifest.webmanifest": "/manifest.webmanifest",
+        "sw.js": "/sw.js",
+    }
+    assets = {
+        routes.get(path.name, "/static/" + path.name): (
+            path.read_bytes(),
+            CONTENT_TYPES[path.suffix],
+        )
+        for path in STATIC.iterdir()
+        if path.is_file() and path.suffix in CONTENT_TYPES
+    }
+    # Changing any editor file must update the worker, even if the package
+    # version hasn't changed. Only public files from this directory can enter
+    # the offline cache. The large social card is only for link previews.
+    urls = sorted(assets.keys() - {"/sw.js", "/static/og.png"})
+    revision = hashlib.sha256()
+    for url in urls:
+        revision.update(url.encode())
+        revision.update(assets[url][0])
+    config = _json({"urls": urls, "revision": revision.hexdigest()})
+    worker, mime = assets["/sw.js"]
+    assets["/sw.js"] = (b"const shell = " + config + b";\n" + worker, mime)
+    return assets
 
 
 def _respond(start, code, data, content_type, headers=(), *, head=False):
@@ -107,14 +139,7 @@ class Application:
         self._engine_lock = Lock()
         self._engine = engine
         self._cached = lru_cache(maxsize=1024)(self._suggest)
-        self._assets = {
-            ("/" if path.name == "index.html" else "/static/" + path.name): (
-                path.read_bytes(),
-                CONTENT_TYPES[path.suffix],
-            )
-            for path in STATIC.iterdir()
-            if path.is_file() and path.suffix in CONTENT_TYPES
-        }
+        self._assets = _load_assets()
 
     def _suggest(self, query, limit):
         result = self._engine.suggest(query, limit=limit)
@@ -238,7 +263,7 @@ class Application:
             content_type,
             [
                 ("Content-Security-Policy", CSP),
-                ("Cache-Control", "no-cache"),
+                ("Cache-Control", "no-store" if path == "/health" else "no-cache"),
             ],
             head=head,
         )

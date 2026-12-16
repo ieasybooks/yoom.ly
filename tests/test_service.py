@@ -2,8 +2,10 @@
 
 import io
 import json
+import shutil
 import socket
 import sqlite3
+import struct
 import subprocess
 import sysconfig
 from concurrent.futures import ThreadPoolExecutor
@@ -177,6 +179,70 @@ def test_routes(local):
     assert "font-src 'self'" in headers["Content-Security-Policy"]
     for path in ("/static/editor.js", "/static/editor.css"):
         assert call(local, method="GET", path=path)[0] == 200
+
+
+def test_link_preview_and_app_assets(local):
+    def get(path, mime):
+        code, headers, data = call(local, method="GET", path=path)
+        assert code == 200 and headers["Content-Type"].split(";")[0] == mime
+        assert call(local, method="HEAD", path=path) == (200, headers, b"")
+        return data
+
+    def png(path, width, height):
+        data = get(path, "image/png")
+        assert data[:8] == b"\x89PNG\r\n\x1a\n"
+        assert struct.unpack(">II", data[16:24]) == (width, height)
+
+    html = get("/", "text/html").decode()
+    assert 'property="og:url" content="https://yoom.ly/"' in html
+    assert 'property="og:image" content="https://yoom.ly/static/og.png"' in html
+    assert 'name="twitter:card" content="summary_large_image"' in html
+    assert 'name="twitter:image" content="https://yoom.ly/static/og.png"' in html
+    assert 'rel="manifest" href="/manifest.webmanifest"' in html
+    assert 'href="/static/apple-touch-icon.png"' in html
+    png("/static/og.png", 1200, 630)
+    png("/static/apple-touch-icon.png", 180, 180)
+    manifest = json.loads(get("/manifest.webmanifest", "application/manifest+json"))
+    assert manifest["scope"] == manifest["start_url"] == manifest["id"] == "/"
+    assert manifest["display"] == "standalone"
+    assert manifest["lang"] == "ar" and manifest["dir"] == "rtl"
+    assert {(i["sizes"], i["purpose"]) for i in manifest["icons"]} >= {
+        ("192x192", "any"),
+        ("512x512", "any"),
+        ("512x512", "maskable"),
+    }
+    for icon in manifest["icons"]:
+        assert icon["type"] == "image/png"
+        png(icon["src"], *map(int, icon["sizes"].split("x")))
+
+
+def test_offline_cache_follows_editor_files(local, tmp_path, monkeypatch):
+    from yoomly import serve
+
+    csp = call(local, method="GET", path="/")[1]["Content-Security-Policy"]
+    assert "worker-src 'self'" in csp and "manifest-src 'self'" in csp
+    assert call(local, method="GET", path="/health")[1]["Cache-Control"] == "no-store"
+    code, headers, worker = call(local, method="GET", path="/sw.js")
+    assert code == 200 and headers["Content-Type"].startswith("text/javascript")
+    assert headers["Cache-Control"] == "no-cache"
+    config = json.loads(
+        worker.splitlines()[0].removeprefix(b"const shell = ").removesuffix(b";")
+    )
+    urls = set(config["urls"])
+    assert {
+        "/",
+        "/manifest.webmanifest",
+        "/static/editor.js",
+        "/static/editor.css",
+    } <= urls
+    assert urls.isdisjoint({"/sw.js", "/static/og.png", "/health", API})
+    assert all(call(local, method="GET", path=path)[0] == 200 for path in urls)
+
+    shutil.copytree(serve.STATIC, tmp_path / "assets")
+    monkeypatch.setattr(serve, "STATIC", tmp_path / "assets")
+    assert serve._load_assets()["/sw.js"][0] == worker
+    (serve.STATIC / "editor.css").write_text("/* changed */")
+    assert serve._load_assets()["/sw.js"][0] != worker
 
 
 def test_burst_and_refill_and_expiry():

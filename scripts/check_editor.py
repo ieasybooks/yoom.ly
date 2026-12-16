@@ -27,13 +27,17 @@ def check_settings(page, press):
     expect(page.locator("h1")).to_have_text("يُملي")
     expect(root).to_have_attribute("lang", "ar")
     expect(root).to_have_attribute("data-scheme", "light")
+    theme = page.locator('meta[name="theme-color"]')
+    expect(theme).to_have_attribute("content", "#f8f5ee")
     page.emulate_media(color_scheme="dark")
     expect(root).to_have_attribute("data-scheme", "dark")
+    expect(theme).to_have_attribute("content", "#191916")
     press("#appearance summary")
     press('[data-theme="light"]')
     press("#language")
     page.reload()
     expect(root).to_have_attribute("lang", "en")
+    expect(theme).to_have_attribute("content", "#f8f5ee")
     expect(root).to_have_attribute("data-scheme", "light")
     expect(page.locator("h1")).to_have_text("Yoom.ly")
     expect(page.locator("#editor")).to_have_attribute("dir", "rtl")
@@ -247,8 +251,79 @@ def check_api_reference(page, press, url, touch):
     fits(page)
 
 
+def check_pwa(browser, url):
+    page = browser.new_page(viewport={"width": 390, "height": 720}, has_touch=True)
+    page.set_default_timeout(10000)
+    errors = []
+    page.on("pageerror", errors.append)
+    page.goto(url)
+    page.evaluate("""async () => {
+      const workers = navigator.serviceWorker;
+      if (workers.controller) return;
+      await new Promise((resolve, reject) => {
+        workers.addEventListener("controllerchange", () => resolve(), {once: true});
+        setTimeout(() => reject(Error("Worker did not take control")), 10000);
+      });
+    }""")
+    assert (
+        page.evaluate("navigator.serviceWorker.controller.scriptURL") == url + "sw.js"
+    )
+    if browser.browser_type.name == "chromium":
+        session = page.context.new_cdp_session(page)
+        session.send("Page.enable")
+        assert not session.send("Page.getAppManifest")["errors"]
+        assert not session.send("Page.getInstallabilityErrors")["installabilityErrors"]
+
+    status = page.locator("#status")
+    editor = page.locator("#editor")
+    editor.press_sequentially("keef ")
+    expect(editor).to_have_value("كيف ")
+    page.context.set_offline(True)
+    expect(status).to_contain_text("دون اتصال")
+    editor.press_sequentially("keef ")
+    expect(editor).to_have_value("كيف keef ")
+
+    # Reopen from a shared URL without storing the tracking query in the cache.
+    response = page.goto(url + "?source=shared#api")
+    assert response.ok and response.from_service_worker
+    expect(page.locator("#api")).to_be_visible()
+    page.locator(".api-back").tap()
+    expect(editor).to_have_value("")
+    expect(status).to_contain_text("دون اتصال")
+    page.locator("#language").tap()
+    expect(status).to_have_text("Offline · suggestions paused")
+    editor.press_sequentially("keef ")
+    page.locator("#copy").tap()
+    expect(page.locator("#toast")).to_have_text("Copied")
+    expect(editor).to_have_value("keef ")
+    page.context.set_offline(False)
+    editor.press_sequentially("7alak ")
+    expect(editor).to_have_value("keef حالك ")
+    expect(status).to_be_hidden()
+    paths = page.evaluate("""async () => {
+      const names = await caches.keys();
+      const cache = await caches.open(names.find(n => n.startsWith("yoomly-shell-")));
+      return (await cache.keys()).map(request => request.url);
+    }""")
+    assert url in paths and url + "static/naskh.woff2" in paths
+    assert all(
+        "?" not in path
+        and (
+            path in (url, url + "manifest.webmanifest")
+            or path.startswith(url + "static/")
+        )
+        for path in paths
+    )
+    assert not errors, errors
+    page.close()
+    print(browser.browser_type.name, "install and offline checks passed", flush=True)
+
+
 def exercise(browser, url, touch):
+    # Keep mocked delays and 429s visible to Playwright's request routing.
+    # The install and offline tests use a separate context with a real worker.
     page = browser.new_page(
+        service_workers="block",
         viewport={"width": 390, "height": 540}
         if touch
         else {"width": 1280, "height": 800},
@@ -293,10 +368,10 @@ def main():
         try:
             for kind in (pw.chromium, pw.firefox, pw.webkit):
                 with kind.launch() as browser:
+                    url = f"http://127.0.0.1:{server.effective_port}/"
+                    check_pwa(browser, url)
                     for touch in (False, True):
-                        exercise(
-                            browser, f"http://127.0.0.1:{server.effective_port}/", touch
-                        )
+                        exercise(browser, url, touch)
         finally:
             server.task_dispatcher.shutdown()
             server.close()
